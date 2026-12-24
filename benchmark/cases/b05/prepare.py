@@ -23,11 +23,11 @@ def main() -> None:
     export_md3lay(str(inputs / "basin_el_iso.md3lay"), model)
     prepare_common_inputs(
         str(inputs), "evt_b05",
-        {"x": 4600.0, "y": 4450.0, "z": -400.0},
+        {"x": 4600.0, "y": 4450.0, "z": -1400.0},
         [
-            {"name": "s1", "x": 4700.0, "y": 4450.0, "z": -400.0},
-            {"name": "s2", "x": 4600.0, "y": 4550.0, "z": -500.0},
-            {"name": "s3", "x": 4500.0, "y": 4450.0, "z": -300.0},
+            {"name": "s1", "x": 4700.0, "y": 4450.0, "z": -1380.0},
+            {"name": "s2", "x": 4600.0, "y": 4550.0, "z": -1430.0},
+            {"name": "s3", "x": 4500.0, "y": 4450.0, "z": -1470.0},
         ],
     )
     print(f"prepared b05 inputs in {inputs}")

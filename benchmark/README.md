@@ -93,6 +93,10 @@ legacy build.
   additional surface update in PGV/PGA/PGD.  PGVAD comparisons are saved
   separately under `pgvad_components` in the reports and are not part of the
   pass threshold.
+- **b05 mixed interface cells**: the b05 grid uses non-aligned spacing
+  `[137, 123, 73]` with an origin that crosses an interface, so `loc`,
+  `har`, and `ari` produce distinct reference outputs and distinct solver
+  results.
 - **Layer har/ari near-interface rule**: the legacy `isEqual()` in
   `media_utility.cpp` calls unqualified `abs(a - b)` on a float difference,
   which truncates to `int`; interface averaging therefore triggers whenever
@@ -114,9 +118,9 @@ target is `5e-5` and the hard limit is `1e-4`.
 | b02 | 90 | 5.77e-07 | 1.59e-06 | pass |
 | b03 | 90 | 4.01e-07 | 1.23e-06 | pass |
 | b04 | 90 | 4.27e-07 | 1.89e-05 | pass |
-| b05 loc | 90 | 3.74e-07 | 1.27e-06 | pass |
-| b05 har | 90 | 3.74e-07 | 1.27e-06 | pass |
-| b05 ari | 90 | 3.74e-07 | 1.27e-06 | pass |
+| b05 loc | 90 | 3.21e-07 | 1.02e-06 | pass |
+| b05 har | 90 | 7.27e-07 | 2.58e-06 | pass |
+| b05 ari | 90 | 3.59e-07 | 5.03e-07 | pass |
 | b06 acoustic | 28 | 2.59e-07 | 2.39e-04 | pass |
 | b06 vti | 63 | 3.29e-07 | 5.27e-07 | pass |
 | b06 aniso | 63 | 4.99e-07 | 6.26e-07 | pass |

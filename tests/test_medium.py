@@ -50,3 +50,43 @@ class TestMedium(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestLayerInterfaceAveraging(unittest.TestCase):
+    def test_har_ari_interface_cells_match_original(self):
+        import json
+        import os
+        from cgfd3d import config as cfg_mod
+        from cgfd3d.medium_layer import evaluate_layer
+        from cgfd3d.io.media import read_layer_media_file
+
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cfg_path = os.path.join(root, "benchmark", "cases", "b05",
+                                "config_har.json")
+        with open(cfg_path) as fh:
+            cfg = cfg_mod.parse_config(json.load(fh))
+        gd = grid.build_grid(cfg.grid)
+        grid.calc_metric(gd)
+        model = read_layer_media_file(cfg.medium.layer_file)
+        loc = evaluate_layer(gd, model, 2, "loc")
+        har = evaluate_layer(gd, model, 2, "har")
+        ari = evaluate_layer(gd, model, 2, "ari")
+        # Exported physical points in mixed interface cells; values match the
+        # original layer har/ari implementation.
+        expected = {
+            (1, 6, 3): (2171.218505859375, 11379278848.0, 5744183296.0),
+            (1, 6, 4): (2160.623046875, 8702929920.0, 5424709632.0),
+            (1, 6, 5): (2183.385009765625, 9570869248.0, 5655325696.0),
+            (1, 7, 3): (2201.2998046875, 9962827776.0, 5807284224.0),
+            (1, 7, 4): (2146.784423828125, 5691962880.0, 4901376512.0),
+        }
+        for pt, vals in expected.items():
+            k, j, i = pt
+            full = (k + 3, j + 3, i + 3)
+            self.assertEqual(float(har["rho"][full]), vals[0])
+            self.assertEqual(float(har["lambda"][full]), vals[1])
+            self.assertEqual(float(har["mu"][full]), vals[2])
+            # interface cells differ from pointwise loc and between har/ari
+            self.assertNotEqual(float(loc["rho"][full]), vals[0])
+            self.assertNotEqual(float(ari["lambda"][full]), vals[1])
+        self.assertGreater(int((loc["rho"] != har["rho"]).sum().item()), 0)
+        self.assertGreater(int((har["lambda"] != ari["lambda"]).sum().item()), 0)
