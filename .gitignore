@@ -1,0 +1,7 @@
+build/
+*.so
+*.pyd
+__pycache__/
+*.pyc
+output/
+benchmark/output/
