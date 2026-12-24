@@ -46,14 +46,16 @@ def build_model(nx: int = 126, ny: int = 106, x0: float = -300.0,
     elevation, props = build_layered_grid_rows(
         elev_boundaries, ngz, layer_props, bottom_dz=dz
     )
-    # Apply the vertical velocity profiles from the MATLAB example.
+    # Apply the vertical velocity profiles from the MATLAB example.  The
+    # layer-1 Vs gradient is 10 m/s per row instead of 20 so every interior
+    # row of the default table satisfies vp > sqrt(2) * vs.
     k0 = 0
     for ilay, npts in enumerate(ngz):
         for ipt in range(int(npts)):
             row = k0 + ipt
             if ilay == 0:
                 props["vp"][row] = vp[ilay] + (ipt + 1) * 10.0
-                props["vs"][row] = vs[ilay] + (ipt + 1) * 20.0
+                props["vs"][row] = vs[ilay] + (ipt + 1) * 10.0
             elif ilay == 1:
                 props["vp"][row] = vp[ilay] - (ipt + 1) * 10.0
                 props["vs"][row] = vs[ilay] - (ipt + 1) * 10.0
