@@ -1,6 +1,6 @@
 """Generate a 3-D source JSON file using analytic wavelet names.
 
-Python translation of ``example/prep_source/gen_src_stfname.m``.  The editable
+Python translation of the original 3-D MATLAB ``gen_src_stfname.m``.  The editable
 source parameters below describe sources with physical coordinates including
 ``y``; running the script writes ``preprocess/source.json``.  Use
 ``--src-output`` to also export the original ASCII ``.src`` layout.

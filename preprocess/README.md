@@ -27,7 +27,7 @@ in the JSON configuration (the example uses `output/` at the repository root).
     interpolation, coordinate NetCDF writer and slice plotting.
   - `smooth2.py`: running-mean interface smoothing helper.
 - `prep_medium/`: medium-file preparation for every supported layered medium
-  type, following the original 3-D MATLAB `example/prep_medium` workflow:
+  type, following the original 3-D MATLAB preparation workflow:
   - `media_io.py`: C-compatible `.md3lay` and `.md3grd` export/import.
   - `model_common.py`: basin geometry, property assembly and layered grid
     row construction.

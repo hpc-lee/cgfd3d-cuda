@@ -1,6 +1,6 @@
 """Generate a multi-layer curvilinear grid from a random free surface.
 
-Python translation of ``example/prep_grid/gen_multi_lay.m``.  The script
+Python translation of the original 3-D MATLAB ``gen_multi_lay.m``.  The script
 writes ``random_topo.gdlay``, interpolates the full grid and writes
 ``coord_px0_py0_pz0.nc`` plus a plot ``grid_multi_lay.png``.
 """

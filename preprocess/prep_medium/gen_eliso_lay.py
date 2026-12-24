@@ -1,6 +1,6 @@
 """Generate an elastic-isotropic layered basin model (``.md3lay``).
 
-Python translation of ``example/prep_medium/gen_eliso_lay.m``.  Running the
+Python translation of the original 3-D MATLAB ``gen_eliso_lay.m``.  Running the
 script writes ``basin_el_iso.md3lay`` next to it.
 """
 

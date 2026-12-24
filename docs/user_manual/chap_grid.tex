@@ -1,0 +1,255 @@
+\chapter{Computational Grid}\label{chapter-grid}
+
+\section{Grid concept}
+
+The computational grid is the basis of the finite-difference simulation.
+\texttt{cgfd3d-cuda} supports Cartesian grids and general 3D curvilinear
+grids $(x(\xi,\eta,\zeta), y(\xi,\eta,\zeta), z(\xi,\eta,\zeta))$.  A
+Cartesian grid is generated from an origin and uniform spacing.  For models
+with surface topography or non-planar interfaces, a curvilinear grid whose
+coordinate lines follow the geometry gives a more accurate representation of
+the computational domain (Figure~\ref{fig_grid}).
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.96\textwidth]{figure/grid_3d.png}
+  \caption{3D computational grids: Cartesian grid (left) and a curvilinear
+  grid with a smooth topographic free surface (right).  The red wireframe
+  marks the free surface.}
+  \label{fig_grid}
+\end{figure}
+
+Internally both grid types use the same curvilinear-grid solver path.  For a
+Cartesian grid the coordinates are generated from the configuration and the
+metric coefficients reduce to constant reciprocal spacings.  The solver
+always operates on the metric coefficients $(J, \xi_x, \xi_y, \xi_z,
+\eta_x, \eta_y, \eta_z, \zeta_x, \zeta_y, \zeta_z)$ and never uses a separate
+Cartesian kernel.
+
+\section{Configuration in the simulation JSON}
+
+The grid is configured by the top-level \texttt{grid} and \texttt{metric}
+sections.
+
+\begin{lstlisting}[caption={Cartesian grid configuration},
+label={lst_grid_cart}]
+"grid": {
+  "shape": [21, 17, 15],
+  "type": "cartesian",
+  "origin": [4000.0, 4000.0, -1400.0],
+  "spacing": [100.0, 100.0, 100.0]
+},
+"metric": {"type": "calculate"}
+\end{lstlisting}
+
+For \verb|"type": "cartesian"|:
+\begin{itemize}
+  \item \verb|shape|: physical interior grid points $[n_i, n_j, n_k]$ in
+        $x,y,z$ order; ghost points are added internally by the solver;
+  \item \verb|origin|: physical coordinates $[x_0,y_0,z_0]$ of the first
+        interior point (m), default $[0,0,0]$;
+  \item \verb|spacing|: uniform grid spacing $[dx,dy,dz]$ (m), all positive.
+\end{itemize}
+
+For an imported curvilinear grid:
+
+\begin{lstlisting}[caption={Imported curvilinear grid configuration},
+label={lst_grid_import}]
+"grid": {
+  "shape": [20, 16, 7],
+  "type": "import",
+  "directory": "/tmp/grid_multi"
+},
+"metric": {"type": "calculate"}
+\end{lstlisting}
+
+The \texttt{directory} must contain \texttt{coord\_px0\_py0\_pz0.nc} with
+variables \texttt{x}, \texttt{y}, and \texttt{z} of shape
+\texttt{(nk, nj, ni)}.  Files written by the solver and preprocessing tools
+also carry the attributes \texttt{count\_of\_physical\_points = [ni, nj,
+nk]} and \texttt{global\_index\_of\_first\_physical\_points = [0, 0, 0]}.
+Coordinates use a right-handed $x,y,z$ convention; the $z$ axis is positive
+upward, with the free surface at the top of the model (\texttt{z\_top}).
+The origin/spacing keys are not allowed when \texttt{grid.type} is
+\texttt{import}, and \texttt{directory} is not allowed for Cartesian grids.
+
+\section{Array layout and ghost layers}
+
+All 3D solver arrays use x-fastest ordering with shape
+\texttt{(nz, ny, nx)} where $i$ is the fastest index, then $j$, then $k$.
+The physical interior has $n_i \times n_j \times n_k$ points; the solver
+adds three ghost layers on every side, so
+\[
+  n_x = n_i + 6,\qquad n_y = n_j + 6,\qquad n_z = n_k + 6.
+\]
+Physical outer sides use geometric symmetry to derive ghost geometry,
+metric values, and imported medium values.  For an unreflected coordinate
+or metric value $v$, the ghost value at distance $m$ beyond a physical side
+is $2v_{\mathrm{edge}} - v_{\mathrm{mirror}}$.  In MPI runs, split sides
+retain values received from the neighbor process instead of reflection.
+The flat memory offset of interior point $(i,j,k)$ (including ghosts) is
+\[
+  \mathrm{iptr} = i + j\,n_x + k\,n_x n_y.
+\]
+Prepared solver inputs keep the full grid in serial, or the local block
+including ghosts under MPI.
+
+\section{Metric coefficients}
+
+The grid metric is described by ten arrays of shape $(n_k,n_j,n_i)$ when
+exported:
+\begin{itemize}
+  \item Jacobian $J$ (\texttt{jac});
+  \item coordinate derivatives
+        $\xi_x,\xi_y,\xi_z$, $\eta_x,\eta_y,\eta_z$, and
+        $\zeta_x,\zeta_y,\zeta_z$.
+\end{itemize}
+These are the cofactor matrix entries of
+$\partial(x,y,z)/\partial(\xi,\eta,\zeta)$ divided by the Jacobian.  With
+coordinate derivatives evaluated by the seven-point centered operator
+$(\partial_\xi x,\partial_\xi y,\partial_\xi z)$, etc., let
+\[
+  \mathbf{x}_\xi = \partial_\xi(x,y,z),\quad
+  \mathbf{x}_\eta = \partial_\eta(x,y,z),\quad
+  \mathbf{x}_\zeta = \partial_\zeta(x,y,z).
+\]
+Then
+\[
+  J = \mathbf{x}_\zeta\cdot(\mathbf{x}_\xi\times\mathbf{x}_\eta),\qquad
+  \nabla\xi = \frac{\mathbf{x}_\eta\times\mathbf{x}_\zeta}{J},\quad
+  \nabla\eta = \frac{\mathbf{x}_\zeta\times\mathbf{x}_\xi}{J},\quad
+  \nabla\zeta = \frac{\mathbf{x}_\xi\times\mathbf{x}_\eta}{J}.
+\]
+The centered derivative uses the seven-point DRP coefficients
+\[
+  (-0.02084,\ 0.1667,\ -0.7709,\ 0,\ 0.7709,\ -0.1667,\ 0.02084)
+\]
+at offsets $(-3,-2,-1,0,1,2,3)$.  Metric calculation runs once in Python
+with vectorized CPU PyTorch FP32 operations; ghost metric values are
+obtained by symmetry on physical sides (or exchanged on split MPI sides
+using a temporary padded coordinate window with six cells of margin).
+
+The \texttt{metric} section accepts:
+\begin{itemize}
+  \item \verb|"type": "calculate"|: compute all ten arrays from the grid
+        coordinates;
+  \item \verb|"type": "import"| with \verb|directory|: read
+        \texttt{metric\_px0\_py0\_pz0.nc} containing \texttt{jac},
+        \texttt{xi\_x}, \texttt{xi\_y}, \texttt{xi\_z}, \texttt{eta\_x},
+        \texttt{eta\_y}, \texttt{eta\_z}, \texttt{zeta\_x},
+        \texttt{zeta\_y}, \texttt{zeta\_z} on $(\texttt{k}, \texttt{j},
+        \texttt{i})$.
+\end{itemize}
+
+\section{Grid preparation tools}
+
+Two example curvilinear-grid generators are provided in
+\texttt{preprocess/prep\_grid/}:
+
+\begin{lstlisting}[language=bash,
+caption={Generate 3D curvilinear coordinate files},
+label={lst_prep_grid}]
+python3 preprocess/prep_grid/gen_single_lay.py \
+  --nx 20 --ny 16 --cells 6 --output-dir /tmp/grid_single
+python3 preprocess/prep_grid/gen_multi_lay.py \
+  --nx 20 --ny 16 --cells 3 3 --output-dir /tmp/grid_multi
+\end{lstlisting}
+
+\texttt{gen\_single\_lay.py} builds a single geological layer with a
+band-limited random free surface and writes \texttt{random\_topo\_single.gdlay},
+\texttt{coord\_px0\_py0\_pz0.nc}, and \texttt{grid\_single\_lay.png}.  Its
+defaults are $n_x=126$, $n_y=106$, 63 vertical cells of 100 m, smoothing
+lengths $(40,1)$, and a topographic scale of 1000 m.  It accepts
+\texttt{--nx}, \texttt{--ny}, \texttt{--seed}, \texttt{--topo-scale},
+\texttt{--cells}, and \texttt{--output-dir}.
+
+\texttt{gen\_multi\_lay.py} builds four interfaces with by default
+$n_x=126$, $n_y=106$, cells per layer $(43,10,10)$ with average vertical
+spacing $(100,75,50)$ m, smoothing lengths $(20,5,1,1)$, and writes
+\texttt{random\_topo.gdlay}, \texttt{coord\_px0\_py0\_pz0.nc}, and
+\texttt{grid\_multi\_lay.png}.  The resulting grid has
+$n_k = \sum \mathrm{cells} + 1 = 64$ physical points for the default
+three-layer model (and $n_k = 7$ for \texttt{--cells 3 3}).
+
+A \texttt{.gdlay} file stores interface coordinates ordered from the deepest
+interface (index 0) to the free surface (last index): number of interfaces,
+cells per layer, equal-spacing flags, $n_x$ and $n_y$, then
+$x,y,z$ for every interface and $(j,i)$ point.  \texttt{gdlay\_io.py}
+provides \texttt{gdlay\_export}, \texttt{gdlay\_import},
+\texttt{build\_gdlay\_model}, \texttt{write\_coord\_from\_gdlay}, and
+\texttt{plot\_grid}.
+
+For imported coordinates, any conforming \texttt{coord\_px0\_py0\_pz0.nc}
+with variables \texttt{x}, \texttt{y}, \texttt{z} of shape
+\texttt{(nk, nj, ni)} can be used.  The solver applies three ghost layers
+around the physical grid and derives ghost geometry by symmetry/extension
+rules matching the reference implementation.
+
+\section{Coordinate and metric export}
+
+Controlled by the \texttt{output} section, the solver can export:
+\begin{itemize}
+  \item \texttt{coord\_px0\_py0\_pz0.nc}: coordinates \texttt{x},
+        \texttt{y}, \texttt{z};
+  \item \texttt{metric\_px0\_py0\_pz0.nc}: \texttt{jac}, \texttt{xi\_x},
+        \texttt{xi\_y}, \texttt{xi\_z}, \texttt{eta\_x}, \texttt{eta\_y},
+        \texttt{eta\_z}, \texttt{zeta\_x}, \texttt{zeta\_y},
+        \texttt{zeta\_z}.
+\end{itemize}
+
+\begin{lstlisting}[caption={Export switches in output configuration},
+label={lst_grid_export}]
+"output": {
+  "directory": "output",
+  "grid_directory": "output",
+  "medium_directory": "output",
+  "export_grid": true,
+  "export_metric": true,
+  "export_medium": true
+}
+\end{lstlisting}
+
+Both \texttt{grid\_directory} and \texttt{medium\_directory} default to
+\texttt{output.directory}.  Exported files use NetCDF3 64-bit offset format
+with dimensions \texttt{i}, \texttt{j}, \texttt{k} and can be plotted with
+the \texttt{post/} helpers described in Chapter~\ref{chapter-post}.  Under
+MPI, local blocks are gathered to rank 0 and written in the serial layout.
+
+\section{Preparing point coordinates}
+
+\texttt{preprocess/prepare\_physical\_coordinates.py} is a standalone helper
+for converting 3D depth points to physical coordinates and checking that
+station/source points lie inside the computation grid.  The point file
+contains one point per line as \texttt{x y z flag}, where \texttt{flag=1}
+means \texttt{z} is depth below the top surface and \texttt{flag=0} means
+\texttt{z} is already an absolute physical coordinate.  The helper converts
+depth points using the same FP32 surface-row interpolation as the solver,
+reports points outside the grid domain, writes the converted depth points as
+\texttt{point\_index x y z} to \texttt{--converted-out} (and stdout), and
+writes a complete log including out-of-grid diagnostics to
+\texttt{--log-out} (and stderr):
+
+\begin{lstlisting}[language=bash,
+caption={Check or convert 3D point coordinates against a grid},
+label={lst_prep_coords}]
+python3 -m preprocess.prepare_physical_coordinates \
+  --grid preprocess/config.json preprocess/points.dat \
+  --converted-out converted_points.dat \
+  --log-out prepare_physical_coordinates.log
+\end{lstlisting}
+
+The \texttt{--grid} argument accepts either a full simulation configuration
+JSON or a grid-only JSON object.  The point-file argument may be omitted or
+set to \texttt{-} to read from stdin; blank lines and lines starting with
+\texttt{\#} are ignored.  An example point file is
+\texttt{preprocess/points.dat}:
+\begin{lstlisting}
+# x y z flag (1=depth below free surface, 0=physical z)
+4600 4900 100 1
+4600 4900 -500 0
+\end{lstlisting}
+The tool reports out-of-grid points separately and returns a non-zero
+status only on input errors.  Source and station JSON files support their own
+\texttt{coordinate\_type} field (\texttt{physical} or \texttt{index})
+directly (Chapter~\ref{chapter-source}); station records additionally support
+an \texttt{is\_depth} flag.

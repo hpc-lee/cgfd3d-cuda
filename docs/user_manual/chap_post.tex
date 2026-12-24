@@ -1,0 +1,169 @@
+\chapter{Post-processing and Plotting}\label{chapter-post}
+
+\section{Output organization}
+
+NetCDF outputs are written incrementally by the solver in the directory
+selected by \texttt{output.directory}.  For an event named
+\texttt{event\_example} the main files are:
+
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize,
+caption={Typical NetCDF output files},
+label={lst_output_files}]
+output/
+  coord_px0_py0_pz0.nc             grid coordinates (if export_grid)
+  metric_px0_py0_pz0.nc            ten metric arrays (if export_metric)
+  media_px0_py0_pz0.nc             medium arrays (if export_medium)
+  volume_vel.nc                    snapshot (if configured)
+  event_example.stations.nc        station traces
+  event_example.line_x_1.nc        receiver-line traces
+  event_example.line_y_1.nc        receiver-line traces
+  PG_V_A_D_px0_py0_pz0.nc          free-surface PGV/PGA/PGD (free top)
+\end{lstlisting}
+
+Volume files (coordinates, metric, media) have dimensions \texttt{(k, j, i)}
+with integer attributes \texttt{global\_index\_of\_first\_physical\_points}
+and \texttt{count\_of\_physical\_points}.  Snapshots have dimensions
+\texttt{(time, k, j, i)} and include the requested velocity/stress/strain
+variables: \texttt{Vx}, \texttt{Vy}, \texttt{Vz}; \texttt{Txx},
+\texttt{Tyy}, \texttt{Tzz}, \texttt{Txy}, \texttt{Txz}, \texttt{Tyz}
+(or \texttt{Tii} for acoustic media); and \texttt{Exx}, \texttt{Eyy},
+\texttt{Ezz}, \texttt{Exy}, \texttt{Exz}, \texttt{Eyz} when
+\texttt{save\_strain} is enabled (acoustic \texttt{Eii} is created but not
+populated).  Snapshot files also store the attributes
+\texttt{first\_index\_to\_snapshot\_output},
+\texttt{first\_index\_in\_this\_thread\_with\_ghosts}, and
+\texttt{index\_stride\_in\_this\_thread}.
+
+Station traces have dimensions \texttt{time}, \texttt{station}, and
+\texttt{name\_len}, with variables \texttt{time}, \texttt{station\_name},
+\texttt{x}, \texttt{y}, \texttt{z}, and the component traces
+(\texttt{Vx}, \texttt{Vy}, \texttt{Vz}, \texttt{Txx}, \texttt{Tyy},
+\texttt{Tzz}, \texttt{Txy}, \texttt{Txz}, \texttt{Tyz} for elastic media;
+\texttt{Vx}, \texttt{Vy}, \texttt{Vz}, \texttt{P} for acoustic media;
+\texttt{Exx}, \texttt{Eyy}, \texttt{Ezz}, \texttt{Exy}, \texttt{Exz},
+\texttt{Eyz} for elastic isotropic stations; GMB memory variables
+\texttt{Jxx0}, \dots{} appended for GMB).  Receiver-line traces have
+dimensions \texttt{time} and \texttt{record}, with variables \texttt{time},
+\texttt{seq}, \texttt{x}, \texttt{y}, \texttt{z}, and the component traces
+(the same component list as stations, without the station strain columns).
+Output times start at $t_0+dt$; no $t=0$ frame is written.
+
+The free-surface PGVAD file has dimensions \texttt{j} and \texttt{i} on the
+ghost-inclusive plane (physical plane plus three ghost rows/columns on each
+side) and variables \texttt{PGV}, \texttt{PGVh}, \texttt{PGVx},
+\texttt{PGVy}, \texttt{PGVz}, \texttt{PGA}, \texttt{PGAh}, \texttt{PGAx},
+\texttt{PGAy}, \texttt{PGAz}, \texttt{PGD}, \texttt{PGDh}, \texttt{PGDx},
+\texttt{PGDy}, \texttt{PGDz}.  Attributes record
+\texttt{global\_index\_of\_first\_physical\_points},
+\texttt{count\_index\_of\_physical\_points}, and
+\texttt{coords\_of\_mpi\_topo}.  It is written only when a free top surface
+is configured.
+
+\section{Plotting the bundled example}
+
+\texttt{post/plot\_example.py} reads the configuration and example output,
+selects the final $z$-plane of the final snapshot frame, and plots
+\texttt{Vx} on the free surface:
+
+\begin{lstlisting}[language=bash,
+caption={Run the example post-processing script},
+label={lst_post_example}]
+python3 post/plot_example.py
+\end{lstlisting}
+
+It writes \texttt{post/example\_figure.png}.  The script uses the
+configuration path \texttt{preprocess/config.json} and reads the snapshot
+name and output directory from that configuration; the output image title
+includes the frame time.
+
+\section{Plotting and reading API}
+
+The \texttt{post/} package provides helper functions that gather output
+files and return plot-ready arrays or figures.  Common entry points:
+
+\begin{itemize}
+  \item NetCDF readers in \texttt{post.netcdf\_io}:
+        \texttt{gather\_coord}, \texttt{gather\_media},
+        \texttt{gather\_metric}, \texttt{gather\_snap},
+        \texttt{gather\_slice}, \texttt{gather\_pgvad}, and
+        \texttt{open\_netcdf};
+  \item \texttt{post.draw\_grid\_coord}: plot grid coordinate lines on a
+        selected $x$, $y$, or $z$ plane;
+  \item \texttt{post.draw\_media}: plot medium properties
+        (\texttt{rho}, \texttt{Vp}, \texttt{Vs}, or a named component) on a
+        selected plane;
+  \item \texttt{post.draw\_metric}: plot metric fields
+        (\texttt{jac}, \texttt{xi\_x}, etc.) on a selected plane;
+  \item \texttt{post.draw\_snap}: plot snapshot frames with optional GIF
+        output;
+  \item \texttt{post.draw\_slice}: extract and plot an arbitrary global
+        grid slice from the snapshot volume with optional GIF output;
+  \item \texttt{post.draw\_seismo\_recv}: plot station seismograms.
+\end{itemize}
+
+Example usage from a Python script or interactive shell:
+
+\begin{lstlisting}[language=Python,
+caption={Using the post-processing functions},
+label={lst_post_api}]
+from post import (
+    draw_snap, draw_grid_coord, draw_media, draw_metric,
+    draw_seismo_recv, draw_slice, gather_pgvad,
+)
+
+cfg = "preprocess/config.json"
+out = "output"
+
+draw_grid_coord(out, flag_print=1, output_path="/tmp/grid.png")
+draw_media(out, varnm="Vp", flag_print=1, output_path="/tmp/vp.png")
+draw_metric(out, varnm="jac", flag_print=1, output_path="/tmp/jac.png")
+
+draw_snap(cfg, out, id=1, varnm="Vx", ns=1, ne=4,
+          slice_axis="z", slice_index=-1, save_dir="/tmp/post",
+          clrmp="seismic")
+draw_slice(cfg, out, id=1, varnm="Vx", axis="z", index=14,
+           flag_print=1, save_dir="/tmp/post")
+draw_seismo_recv(cfg, out, varnm="Vx", flag_print=1, out_dir="/tmp/post")
+pgv = gather_pgvad(out, "PGV", physical_only=True)
+\end{lstlisting}
+
+\texttt{draw\_snap} writes \texttt{<save\_dir>/<varnm>.gif} (with
+\texttt{savegif=1}) and optional per-frame PNG files when
+\texttt{flag\_print=1}.  \texttt{draw\_slice} accepts a 0-based global grid
+index from the snapshot configuration (\texttt{-1} is only accepted by the
+\texttt{draw\_snap}/\texttt{draw\_media}/\texttt{draw\_metric}
+\texttt{slice\_index} parameter, not by \texttt{draw\_slice}).  The plotting
+functions return matplotlib figure objects and write files only when the
+\texttt{flag\_print} argument is set to 1 (or, for \texttt{draw\_snap}, when
+\texttt{savegif} is nonzero); they accept optional subsampling and
+time-slice parameters whose full signatures and defaults are defined in
+the corresponding modules under \texttt{post/}.  The NetCDF readers work
+for both serial and MPI-gathered outputs because MPI output gathering
+writes the same file layout as serial runs.
+
+\section{Notes on output conventions}
+
+\begin{itemize}
+  \item Snapshot and trace times are post-step times
+        $t_{\mathrm{end}}=(it+1)dt+t_0$.  For convenience,
+        \texttt{draw\_seismo\_recv} accepts \texttt{include\_t0=True},
+        which prepends a zero sample at $t_0$;
+  \item Station, line, and snapshot files use float32 NetCDF3 64-bit offset
+        arrays; \texttt{station\_name} uses fixed-width single-byte
+        character storage;
+  \item The \texttt{subs/subc/subt} arguments of the readers are one-based
+        starts, counts (\texttt{-1} selects all remaining samples), and
+        positive strides in \texttt{(i, j, k)} order, matching the
+        configuration axis order;
+  \item Receiver coordinates in line files use the physical coordinates of
+        the sampled grid points; station coordinates are stored in the
+        station file header;
+  \item PGVAD files include three ghost cells around the physical free
+        surface plane; \texttt{gather\_pgvad(..., physical\_only=True)}
+        (default) strips them using the file attributes, while
+        \texttt{physical\_only=False} returns the raw NetCDF array;
+  \item Near-zero components (for example a horizontal component at a
+        symmetry axis) can have very small absolute values; comparisons
+        should evaluate errors on strong-signal components or use
+        amplitude-weighted metrics.
+\end{itemize}

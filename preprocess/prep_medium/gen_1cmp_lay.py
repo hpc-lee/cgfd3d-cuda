@@ -1,6 +1,6 @@
 """Generate a one-component layered model (``.md3lay``).
 
-Python translation of ``example/prep_medium/gen_1cmp_lay.m`` (modified Can4
+Python translation of the original 3-D MATLAB ``gen_1cmp_lay.m`` (modified Can4
 model): four flat-left interfaces with a smooth taper toward x = 10 km.
 """
 

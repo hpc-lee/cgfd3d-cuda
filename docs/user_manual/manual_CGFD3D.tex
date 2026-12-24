@@ -1,0 +1,69 @@
+%!TEX builder = latexmk
+%!TEX program = pdflatex
+\documentclass[oneside,english]{book}
+
+\usepackage[T1]{fontenc}
+\usepackage[normalem]{ulem}
+\usepackage[letterpaper]{geometry}
+\geometry{verbose,tmargin=1in,bmargin=1in,lmargin=1in,rmargin=1in}
+\setlength{\emergencystretch}{3em}
+
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+\usepackage{babel}
+\usepackage{float}
+\usepackage{textcomp}
+\usepackage{amsfonts,amsmath,amssymb,mathptmx}
+\usepackage{mathrsfs}
+\usepackage[colorlinks, citecolor=blue, linkcolor=black, anchorcolor=black]{hyperref}
+\usepackage[dvipsnames,usenames]{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{longtable}
+\usepackage{enumitem}
+
+\definecolor{codeblue}{rgb}{0.2,0.2,0.5}
+\definecolor{codegreen}{rgb}{0,0.5,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    breakatwhitespace=false,
+    columns=fullflexible,
+    frame=tb,
+    framexleftmargin=2pt,
+    keywordstyle=\color{codeblue},
+    commentstyle=\color{codegreen},
+    stringstyle=\color{codeblue},
+    showstringspaces=false,
+    numbers=none,
+    xleftmargin=4pt,
+    xrightmargin=4pt
+}
+
+\title{\textbf{CGFD3D-CUDA Seismic Wave Simulation Program}\\[0.5em]
+\large User Manual}
+\author{cgfd3d-cuda}
+\date{\today}
+
+\begin{document}
+\sloppy
+
+\maketitle
+
+\newpage
+\tableofcontents
+
+\include{chap_intro}
+\include{chap_grid}
+\include{chap_media}
+\include{chap_source}
+\include{chap_numerical}
+\include{chap_visco}
+\include{chap_run}
+\include{chap_post}
+
+\end{document}

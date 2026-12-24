@@ -1,0 +1,347 @@
+\chapter{Sources, Stations, and Outputs}\label{chapter-source}
+
+\section{Source file}
+
+The simulation JSON references the source file through
+\texttt{source.file}.  A source file is a JSON object with the following
+top-level fields:
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{p{0.22\textwidth}p{0.68\textwidth}}
+\toprule
+Field & Description \\
+\midrule
+\texttt{event} & Event name used in output NetCDF filenames
+(\texttt{<event>.stations.nc}, \texttt{<event>.<line>.nc}). \\
+\texttt{coordinate\_type} & \texttt{physical} for absolute physical
+$(x,y,z)$ coordinates or \texttt{index} for absolute 0-based grid indices. \\
+\texttt{mechanism} & \texttt{force}, \texttt{moment}, or \texttt{both}. \\
+\texttt{stf} & Source-time function mode: \texttt{analytic} or
+\texttt{discrete}. \\
+\texttt{sources} & Non-empty list of source definitions. \\
+\bottomrule
+\end{tabular}
+\caption{Source JSON top-level fields.}
+\label{tab_source_schema}
+\end{table}
+
+Source records use absolute coordinates in the selected coordinate mode;
+there is no depth-from-surface flag in source JSON.  In \texttt{physical}
+mode, each source is located in the curvilinear hexahedral cell using the
+tiled search of \texttt{locate.py}, giving the nearest node and fractional
+offsets $(d_i,d_j,d_k)$ in $(-0.5,0.5]$.  In \texttt{index} mode, the
+coordinates are interpreted as floating-point physical grid indices and
+rounded to the nearest node, with the fractional part retained as the
+offset.  Sources whose node falls outside the computational grid are skipped
+with a warning; if no source is located the run stops with an error.
+
+\section{Source mechanisms}
+
+\subsection{Force source}
+
+For \texttt{mechanism: "force"}, each source record provides force weights
+\texttt{x}, \texttt{y}, \texttt{z} in a nested \texttt{force} object:
+
+\begin{lstlisting}[caption={Force source record (analytic wavelet)},
+label={lst_source_force}]
+{
+  "x": 4600.0, "y": 4900.0, "z": -500.0,
+  "tstart": 0.0,
+  "wavelet": {"type": "ricker", "coefficients": [5.0, 0.03]},
+  "force": {"x": 1.0e10, "y": 0.0, "z": 5.0e9}
+}
+\end{lstlisting}
+
+\subsection{Moment-tensor source}
+
+For \texttt{mechanism: "moment"}, each source record provides six
+moment-tensor weights in a nested \texttt{moment} object:
+
+\begin{lstlisting}[caption={Moment-tensor source record},
+label={lst_source_moment}]
+{
+  "x": 4600.0, "y": 4900.0, "z": -500.0,
+  "tstart": 0.0,
+  "wavelet": {"type": "ricker",
+              "coefficients": [5.0, 0.03]},
+  "moment": {"xx": 1.0e10, "yy": 1.0e10, "zz": 1.0e10,
+             "xy": 0.0, "xz": 0.0, "yz": 0.0}
+}
+\end{lstlisting}
+
+An isotropic explosion source is the special moment tensor
+$M_{xx}=M_{yy}=M_{zz}$, with all off-diagonal components zero; no separate
+explosion flag is required.  For \texttt{mechanism: "both"}, both the
+\texttt{force} and \texttt{moment} objects must be supplied in every source
+record.  For acoustic media, only the force components and the $M_{xx}$
+moment component are used (the pressure source is $-M_{xx}$ scaled by the
+Gaussian footprint and inverse Jacobian; other moment components are
+ignored).
+
+\section{Source-time functions}
+
+\subsection{Analytic wavelets}
+
+With \texttt{"stf": {"type": "analytic", "length": ...}}, each source
+record contains a \texttt{wavelet} object.  Supported names are
+\texttt{ricker}, \texttt{ricker\_deriv}, \texttt{gaussian}, and
+\texttt{gaussian\_deriv}; \texttt{coefficients} is a list of at most ten
+numbers (zero-padded for unused entries).  With $t_0$ the time shift
+(\texttt{coefficients[1]}):
+\begin{align*}
+  u &= 2\pi f_c (t-t_0), &
+  w_{\mathrm{ricker}} &= \left(1-\tfrac12 u^2\right)e^{-u^2/4}, &
+  w_{\mathrm{ricker\_deriv}} &= \pi f_c\,u\left(-3+\tfrac12 u^2\right)e^{-u^2/4},\\
+  w_{\mathrm{gauss}} &= \frac{1}{\sqrt{\pi}\,a}e^{-(t-t_0)^2/a^2}, &
+  w_{\mathrm{gauss\_deriv}} &= -\frac{2(t-t_0)}{a^2}\,
+  \frac{1}{\sqrt{\pi}\,a}e^{-(t-t_0)^2/a^2},
+\end{align*}
+where Ricker coefficients are $[f_c,t_0]$ (peak frequency in Hz, time shift
+in s) and Gaussian coefficients are $[a,t_0]$ (width in s, time shift in s).
+The wavelet is evaluated at each RK stage time; \texttt{stf.length} is the
+source duration in seconds, and the number of source time steps is
+$\mathrm{round}(\texttt{length}/dt)$.
+
+\subsection{Discrete samples}
+
+With \texttt{"stf": {"type": "discrete", "dt": ..., "nt": ...}}, source
+records provide \texttt{samples} arrays of length \texttt{nt}, sampled at
+\texttt{tstart + k*dt} ($k=0,\dots,nt-1$).  The samples are interpolated at
+each RK stage time with a four-point piecewise Lagrange interpolation
+(order 3) matching the original program:
+\begin{itemize}
+  \item force: \texttt{force\_x}, \texttt{force\_y}, \texttt{force\_z};
+  \item moment: \texttt{moment\_xx}, \texttt{moment\_yy},
+        \texttt{moment\_zz}, \texttt{moment\_xy}, \texttt{moment\_xz},
+        \texttt{moment\_yz};
+  \item both: all nine arrays.
+\end{itemize}
+
+\begin{lstlisting}[caption={Discrete moment source record},
+label={lst_source_discrete}]
+{
+  "x": 4600.0, "y": 4900.0, "z": -500.0,
+  "tstart": 0.0,
+  "samples": {
+    "moment_xx": [ ... nt values ... ],
+    "moment_yy": [ ... nt values ... ],
+    "moment_zz": [ ... nt values ... ],
+    "moment_xy": [ ... ],
+    "moment_xz": [ ... ],
+    "moment_yz": [ ... ]
+  }
+}
+\end{lstlisting}
+The number of source time steps for a discrete STF is
+$\mathrm{round}((nt-1)\,\texttt{stf.dt}/dt)+1$.  Samples may be generated
+with \texttt{preprocess/prep\_source/gen\_src\_stfvalue.py}.
+
+\subsection{Footprint and injection}
+
+Each source is injected through a normalized $7\times7\times7$ Gaussian
+footprint centered at the located node with width $3/2$ grid cells:
+\[
+  w_{abc} = \frac{
+    g(a-d_i;\,3/2)\,g(b-d_j;\,3/2)\,g(c-d_k;\,3/2)}
+  {\sum_{a',b',c'=-3}^{3}
+    g(a'-d_i;\,3/2)\,g(b'-d_j;\,3/2)\,g(c'-d_k;\,3/2)},\qquad
+  g(\delta;w)=e^{-\delta^2/w^2}.
+\]
+Footprint points outside the grid are omitted and the remaining weights are
+not renormalized (matching the reference program).  At the RK stage time
+$t_{\mathrm{stage}}$, with footprint weight $w$, metric Jacobian $J$, and
+slowness $s=1/\rho$, the right-hand side receives
+\begin{align*}
+  \dot V_x &\mathrel{+}= w\,\frac{s}{J}\,F_x(t_{\mathrm{stage}}),&
+  \dot V_y &\mathrel{+}= w\,\frac{s}{J}\,F_y,&
+  \dot V_z &\mathrel{+}= w\,\frac{s}{J}\,F_z,\\
+  \dot T_{ij} &\mathrel{-}= w\,\frac{1}{J}\,M_{ij}(t_{\mathrm{stage}})
+  \quad (ij\in\{xx,yy,zz,xy,xz,yz\}),&
+  \dot P &\mathrel{-}= w\,\frac{1}{J}\,M_{xx}
+  \quad\text{(acoustic).}
+\end{align*}
+Injection occurs once per footprint point per RK stage; source footprint
+points are combined after injection so the RK accumulation includes the
+source term.  Multiple sources with different positions, start times,
+magnitudes, or mechanisms may be listed in \texttt{sources}.
+
+\subsection{Source preparation tools}
+
+\begin{lstlisting}[language=bash,
+caption={Generate example source JSON files},
+label={lst_prep_source}]
+python3 preprocess/prep_source/gen_src_stfname.py --output preprocess/source.json
+python3 preprocess/prep_source/gen_src_stfvalue.py --output source_discrete.json
+\end{lstlisting}
+
+Both scripts have editable parameters at the top (event name, number of
+sources, positions with $x,y,z$, mechanism, wavelet, force/moment weights)
+and accept \texttt{--output} and an optional \texttt{--src-output} path to
+also emit the original ASCII \texttt{.src} layout.  The wavelets are defined
+in \texttt{preprocess/prep\_source/wavelets.py}; \texttt{source\_io.py} and
+\texttt{src\_export.py} provide JSON and ASCII writing helpers.
+
+\section{Station file}
+
+Station records are provided in a separate JSON file referenced by
+\texttt{stations.file}.  Each station has a unique name and absolute
+coordinates (or absolute grid indices), with an optional \texttt{is\_depth}
+flag:
+
+\begin{lstlisting}[caption={Station JSON example},
+label={lst_station_json}]
+{
+  "coordinate_type": "physical",
+  "stations": [
+    {"name": "recv01", "x": 4300.0, "y": 4900.0, "z": -100.0},
+    {"name": "recv02", "x": 4450.0, "y": 4900.0, "z": -100.0,
+     "is_depth": false}
+  ]
+}
+\end{lstlisting}
+
+\texttt{is\_depth} (1/true or 0/false, default 0) marks \texttt{z} as depth
+below the top surface when true; the solver converts it to absolute
+physical $z$ with the same FP32 surface-row interpolation used by
+\texttt{prepare\_physical\_coordinates.py}.  Stations are located on each
+process block and owned once by the block containing the cell's lower-left
+node.  Traces are interpolated with the eight surrounding nodes using the
+trilinear weights from the fractional offsets $(d_i,d_j,d_k)$ (the original
+interpolation stencil order is preserved).
+
+\begin{lstlisting}[language=bash,
+caption={Generate the example station JSON},
+label={lst_prep_station}]
+python3 preprocess/prep_station/gen_station.py --output preprocess/station.json
+\end{lstlisting}
+
+Station traces are written to \texttt{<event>.stations.nc} with dimensions
+\texttt{time}, \texttt{station}, and \texttt{name\_len}; variables include
+\texttt{time}, \texttt{station\_name}, \texttt{x}, \texttt{y}, \texttt{z},
+and the component traces.  Component traces are \texttt{Vx}, \texttt{Vy},
+\texttt{Vz}, \texttt{Txx}, \texttt{Tyy}, \texttt{Tzz}, \texttt{Txy},
+\texttt{Txz}, \texttt{Tyz} for elastic media; \texttt{Vx}, \texttt{Vy},
+\texttt{Vz}, \texttt{P} for acoustic media.  For GMB viscoelastic media the
+memory-variable components \texttt{Jxx0}, \texttt{Jyy0}, \texttt{Jzz0},
+\texttt{Jxy0}, \texttt{Jxz0}, \texttt{Jyz0}, \dots are appended to the
+station/line component list.  For \texttt{elastic\_iso}, strain traces
+\texttt{Exx}, \texttt{Eyy}, \texttt{Ezz}, \texttt{Exy}, \texttt{Exz},
+\texttt{Eyz} are also written using the stiffness at each station's
+interpolation base node.  Receiver-line files use the same component names and contain
+\texttt{time}, \texttt{seq}, \texttt{x}, \texttt{y}, \texttt{z}, and the
+traces.
+
+\section{Receiver lines and snapshots}
+
+Receiver lines are configured directly in the simulation JSON.  \texttt{start}
+and \texttt{increment} are 0-based global physical grid indices
+\texttt{[i, j, k]} in $x,y,z$ order:
+
+\begin{lstlisting}[caption={Receiver-line configuration},
+label={lst_receiver_lines}]
+"receiver_lines": [
+  {"name": "line_x_1", "start": [4, 8, 14],
+   "increment": [3, 0, 0], "count": 5},
+  {"name": "line_y_1", "start": [10, 2, 14],
+   "increment": [0, 3, 0], "count": 5}
+]
+\end{lstlisting}
+
+Line points are exact grid nodes at
+$(i,j,k) = \texttt{start} + n\cdot\texttt{increment}$ ($n=0,\dots,
+\texttt{count}-1$); they are not interpolated.  \texttt{seq} stores the
+original line-point index $n$.  Points outside the grid are omitted with a
+warning.  Line coordinates are taken from the physical grid coordinates at
+those nodes.
+
+Snapshots are configured as a list:
+
+\begin{lstlisting}[caption={Snapshot configuration},
+label={lst_snapshot_cfg}]
+{
+  "name": "volume_vel",
+  "start": [0, 0, 0],
+  "count": [21, 17, 15],
+  "increment": [1, 1, 1],
+  "time_start": 0,
+  "time_increment": 25,
+  "save_velocity": true,
+  "save_stress": true,
+  "save_strain": false
+}
+\end{lstlisting}
+
+\begin{itemize}
+  \item \texttt{start}, \texttt{count}, \texttt{increment}: spatial index
+        start, number of points, and stride in \texttt{[i,j,k]} order
+        (increment must be positive);
+  \item \texttt{time\_start}, \texttt{time\_increment}: 0-based time-step
+        index of the first saved frame and positive interval in steps; a
+        frame is saved at step $it$ when $it \ge \texttt{time\_start}$ and
+        $(it-\texttt{time\_start}) \bmod \texttt{time\_increment}=0$;
+  \item \texttt{save\_velocity}, \texttt{save\_stress},
+        \texttt{save\_strain}: select output fields.  At least one must be
+        true.
+\end{itemize}
+
+Snapshot fields are saved as \texttt{<name>.nc} with dimensions
+\texttt{(time, k, j, i)}.  Velocity variables are \texttt{Vx}, \texttt{Vy},
+\texttt{Vz}; acoustic stress uses \texttt{Tii} (pressure); elastic stress
+uses \texttt{Txx}, \texttt{Tyy}, \texttt{Tzz}, \texttt{Txy}, \texttt{Txz},
+\texttt{Tyz}.  Snapshot strain uses \texttt{Exx}, \texttt{Eyy},
+\texttt{Ezz}, \texttt{Exy}, \texttt{Exz}, \texttt{Eyz}; for isotropic and
+viscoelastic media it is computed by the closed-form inverse isotropic
+stress-strain relations, and for VTI/anisotropic media by solving the
+$6\times6$ stiffness system at each point.  For acoustic media an
+\texttt{Eii} variable is created for format parity but is not populated.
+Snapshot files also store the attributes
+\texttt{first\_index\_to\_snapshot\_output},
+\texttt{first\_index\_in\_this\_thread\_with\_ghosts}, and
+\texttt{index\_stride\_in\_this\_thread}.
+
+\section{Output files and PGVAD}
+
+The solver writes:
+\begin{itemize}
+  \item \texttt{<output.directory>/<snapshot.name>.nc};
+  \item \texttt{<output.directory>/<event>.stations.nc};
+  \item \texttt{<output.directory>/<event>.<line-name>.nc};
+  \item \texttt{<output.directory>/PG\_V\_A\_D\_px0\_py0\_pz0.nc} when a
+        free top surface is enabled;
+  \item \texttt{coord\_px0\_py0\_pz0.nc} and
+        \texttt{metric\_px0\_py0\_pz0.nc} in \texttt{grid\_directory} when
+        enabled;
+  \item \texttt{media\_px0\_py0\_pz0.nc} in \texttt{medium\_directory} when
+        enabled.
+\end{itemize}
+
+Output files are created before time stepping and appended once per output
+chunk of \texttt{output.chunk\_steps} steps (default 10), so memory usage
+does not grow with the number of frames.  No $t=0$ frame is written:
+snapshot and trace times are $t_{\mathrm{end}}=(it+1)dt+t_0$, starting at
+$t_0+dt$ and ending at $t_0+\mathrm{steps}\cdot dt$.
+
+The free-surface PGV/PGA/PGD file stores 15 arrays on the ghost-inclusive
+$(j,i)$ plane:
+\begin{itemize}
+  \item \texttt{PGV}, \texttt{PGVh}, \texttt{PGVx}, \texttt{PGVy},
+        \texttt{PGVz}: maximum over steps of the velocity magnitude
+        $\sqrt{V_x^2+V_y^2+V_z^2}$, horizontal magnitude
+        $\sqrt{V_x^2+V_y^2}$, and absolute component values;
+  \item \texttt{PGA}, \texttt{PGAh}, \texttt{PGAx}, \texttt{PGAy},
+        \texttt{PGAz}: maximum acceleration magnitude and components, with
+        acceleration approximated by one-step differences
+        $(V^{n+1}-V^n)/dt$;
+  \item \texttt{PGD}, \texttt{PGDh}, \texttt{PGDx}, \texttt{PGDy},
+        \texttt{PGDz}: maximum displacement magnitude and components, with
+        displacement integrated by the trapezoidal rule
+        $\sum \tfrac12 (V^{n+1}+V^n)\,dt$.
+\end{itemize}
+The file also carries the attributes
+\texttt{global\_index\_of\_first\_physical\_points},
+\texttt{count\_index\_of\_physical\_points}, and
+\texttt{coords\_of\_mpi\_topo}.  Under MPI, blocks are gathered to rank 0
+into a full ghost-inclusive plane; \texttt{post.gather\_pgvad} removes the
+three ghost rows/columns by default.  The single-process and MPI benchmark
+checks confirm bitwise-identical PGVAD output for the same configuration.

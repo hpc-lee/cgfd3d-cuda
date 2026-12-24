@@ -1,0 +1,225 @@
+\chapter{Introduction and Installation}\label{chapter-intro}
+
+\section{Overview}
+
+\texttt{cgfd3d-cuda} is a GPU simulator for three-dimensional (3D) elastic,
+viscoelastic, and acoustic wave propagation on Cartesian or general
+curvilinear finite-difference grids.  It follows the same three-stage
+organization as the companion 2D solver:
+
+\begin{itemize}
+  \item \texttt{preprocess/}: example inputs and preparation tools for
+        grids, media, sources, stations, and depth conversion;
+  \item \texttt{cgfd3d/}: the Python runtime package (configuration parsing,
+        CLI, grid/metric and medium preparation, source/station handling,
+        time-step orchestration, MPI helpers, and NetCDF output);
+  \item \texttt{post/}: post-processing and plotting helpers for 3D NetCDF
+        outputs;
+  \item \texttt{src\_cuda/}: the pybind11 CUDA/C++17 extension
+        (\texttt{cgfd3d.\_cuda}) that implements the per-step GPU operators.
+\end{itemize}
+
+The solver advances the first-order 3D velocity-stress formulation with a
+four-stage dispersion-relation-preserving (DRP) MacCormack Runge-Kutta
+scheme on a curvilinear grid $(x(\xi,\eta,\zeta), y(\xi,\eta,\zeta),
+z(\xi,\eta,\zeta))$.  Grid, metric, boundary, source, and medium preparation
+runs in Python with CPU PyTorch; persistent GPU buffers are PyTorch CUDA
+tensors.  The extension receives raw device pointers and metadata once per
+simulation.  Serial runs never initialize MPI; multi-GPU runs use
+CUDA-aware MPI on a 3D process grid for device-to-device halo exchange.
+This release is the FP32 implementation (phase 1).
+
+\section{Supported features}
+
+\begin{itemize}
+  \item Nine-component 3D velocity-stress state
+        ($V_x,V_y,V_z,T_{xx},T_{yy},T_{zz},T_{xy},T_{xz},T_{yz}$);
+        acoustic media use four components ($V_x,V_y,V_z,P$, with $P$ held
+        in the $T_{xx}$ slot internally).
+  \item Cartesian and imported curvilinear grids; metric calculation or
+        metric import.  Geometry uses nine metric coefficients
+        ($\xi_x,\xi_y,\xi_z$, $\eta_x,\eta_y,\eta_z$,
+        $\zeta_x,\zeta_y,\zeta_z$) and the Jacobian $J$ (ten exported
+        arrays).
+  \item Six independently configured boundary faces
+        (\texttt{x\_left}, \texttt{x\_right}, \texttt{y\_front},
+        \texttt{y\_back}, \texttt{z\_bottom}, \texttt{z\_top}) with CFSPML,
+        ABLEXP, and a free top surface using the traction-image method.
+  \item Media types: \texttt{acoustic\_iso}, \texttt{elastic\_iso},
+        \texttt{elastic\_vti}, \texttt{elastic\_aniso} (full 21-component
+        stiffness, including TTI Bond/Thomsen rotation with dip and azimuth),
+        and \texttt{viscoelastic\_iso} with Graves-Q attenuation or
+        generalized-Maxwell-body (GMB) relaxation.
+  \item Media input methods: \texttt{code}, \texttt{import}, \texttt{grid}
+        (\texttt{.md3grd}), and \texttt{layer} (\texttt{.md3lay}).
+  \item Equivalent-medium methods \texttt{loc}, \texttt{har}, and
+        \texttt{ari} for grid and layer media.
+  \item Sources: analytic wavelets (Ricker, Ricker derivative, Gaussian,
+        Gaussian derivative) and discrete source-time functions, with
+        \texttt{force}, \texttt{moment}, or \texttt{both} mechanisms.
+        Force sources have three components and moment-tensor sources six
+        ($M_{xx},M_{yy},M_{zz},M_{xy},M_{xz},M_{yz}$).  Isotropic explosion
+        sources are moment tensors with $M_{xx}=M_{yy}=M_{zz}$ and zero
+        off-diagonal components.
+  \item Outputs: NetCDF coordinates, metric, media, snapshots, station
+        traces, receiver-line traces, and free-surface PGV/PGA/PGD
+        distributions.
+  \item 3D MPI execution over an $x/y/z$ process grid
+        (\texttt{parallel.process\_grid = [npx, npy, npz]}) with CUDA-aware
+        MPI halo exchange.
+  \item Post-processing and plotting tools in \texttt{post/}.
+\end{itemize}
+
+\noindent Features not supported or restricted in this release:
+\begin{itemize}
+  \item \textbf{Reduced-precision low-memory storage (phase 2) is not
+        implemented.}  All persistent state and arithmetic are FP32;
+        requesting a low-memory allocation fails with an explicit error,
+        and no low-memory environment mode is provided.
+  \item The legacy \texttt{tti} equivalent-medium method has been removed
+        and is rejected with an explicit error.  TTI physics is available
+        through \texttt{elastic\_aniso} with TTI/Thomsen/Bond property
+        formats and Bond rotation; it is not an equivalent-medium averaging
+        method.
+  \item \texttt{viscoelastic\_iso} is supported with \texttt{code} and
+        \texttt{import} input.  Viscoelastic \texttt{layer}/\texttt{grid}
+        input requires auxiliary Qp/Qs models that are not represented in
+        the JSON medium schema and stop with an explicit error.
+  \item \texttt{elastic\_aniso} requires an explicit positive
+        \texttt{time.dt}; stability time-step estimation is not implemented
+        for that type.
+  \item The free surface is supported only on \texttt{z\_top}.
+  \item Acoustic snapshot \texttt{save\_strain} creates an \texttt{Eii}
+        variable for format parity but does not populate it.  Station strain
+        columns are written for \texttt{elastic\_iso}; snapshot strain is
+        computed for all non-acoustic media (direct isotropic formulas for
+        isotropic/viscoelastic, $6\times6$ stiffness inversion for VTI and
+        anisotropic).
+  \item Output is NetCDF only; legacy SAC output is not produced.
+\end{itemize}
+
+\section{Requirements and build}
+
+\subsection{Python and system dependencies}
+
+\begin{itemize}
+  \item Python $\geq$ 3.8;
+  \item Python packages: \texttt{torch}, \texttt{netCDF4}, and
+        \texttt{numpy}; \texttt{mpi4py} is listed in
+        \texttt{pyproject.toml} and used for metadata/output gathering;
+        \texttt{pybind11} is required to build the extension;
+  \item \texttt{matplotlib} and \texttt{Pillow} for post-processing and
+        plotting;
+  \item CUDA toolkit (tested with CUDA 11.8) and a supported GPU
+        architecture; the default is \texttt{sm\_86};
+  \item For MPI runs: a CUDA-aware OpenMPI installation (the build links
+        \texttt{cudart} and \texttt{mpi}).
+\end{itemize}
+
+\subsection{Building the extension}
+
+From the repository root:
+
+\begin{lstlisting}[language=bash,
+ caption={Build the CUDA/C++ extension in place},
+ label={lst_build}]
+python3 setup.py build_ext --inplace
+\end{lstlisting}
+
+This produces \texttt{cgfd3d/\_cuda*.so}.  Host C++ code is compiled with
+\texttt{-std=c++17 -O3}; CUDA kernels are compiled with
+\texttt{-O3 -std=c++17 -arch=\$SMCODE} using parallel \texttt{nvcc} jobs.
+A clean rebuild is
+\texttt{rm -rf build cgfd3d/\_cuda*.so \&\& python3 setup.py build\_ext
+--inplace}.  Package dependencies are also listed in
+\texttt{pyproject.toml}.
+
+\subsection{Environment variables}
+
+In a standard installation no environment variables need to be set; the
+build script auto-detects the CUDA and MPI toolchains.  The recognized
+variables are build controls only.
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{p{0.23\textwidth}p{0.68\textwidth}}
+\toprule
+Variable & Meaning \\
+\midrule
+\texttt{CUDAHOME} & CUDA toolkit root containing \texttt{bin/nvcc};
+auto-detected from \texttt{CUDAHOME}, \texttt{/usr/local/cuda}, versioned
+CUDA directories, or \texttt{which nvcc}. \\
+\texttt{MPI\_HOME} & OpenMPI root containing \texttt{include/mpi.h};
+auto-detected from common OpenMPI locations or \texttt{mpirun}/\texttt{mpicc}. \\
+\texttt{SMCODE} & CUDA architecture passed to \texttt{nvcc}; default
+\texttt{sm\_86}. \\
+\texttt{CGFD3D\_NVCC\_EXTRA} & Extra options appended to every \texttt{nvcc}
+command. \\
+\bottomrule
+\end{tabular}
+\caption{Environment variables recognized by the build.}
+\label{tab_env}
+\end{table}
+
+\section{Repository layout}
+
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize,
+ caption={Repository directory layout},
+ label={lst_layout}]
+cgfd3d/                  Python runtime package
+  __main__.py            CLI entry point
+  config/                configuration schema, models, parser, validation
+  grid.py, locate.py     grid/metric setup, depth conversion, localization
+  boundary.py            six-face CFSPML, ABLEXP, free-surface coefficients
+  source.py, fd.py       source wavelets/injection and 3D FD tables
+  medium.py              medium container, code/import, viscoelastic GMB
+  medium_grid.py         grid-medium loc/har/ari and stiffness conversion
+  medium_layer.py        layer-medium loc/har/ari
+  io/                    JSON, .md3grd/.md3lay, and NetCDF I/O
+  solver/                setup, allocation, interface, states, time loop,
+                         distributed output gathering, progress
+  parallel.py, numeric.py 3D MPI partition and scalar FP32 helpers
+src_cuda/
+  include/               C++ headers (Simulation, MediumView, Grid, FD)
+  bindings/              pybind11 torch tensor helpers
+  cuda/                  per-medium kernels, boundary kernels, DRP/FD
+                         headers, halo_exchange.cu, solver_cuda.cu
+  pybind_module.cpp      cgfd3d._cuda module
+preprocess/              example inputs and preparation tools
+post/                    post-processing and plotting helpers
+benchmark/               cases b01-b06 and large, references, reports
+tests/                   unit and end-to-end tests
+docs/user_manual/        LaTeX source, figure, build script,
+                         manual_CGFD3D.pdf
+setup.py, pyproject.toml build configuration
+\end{lstlisting}
+
+\section{Quick workflow}
+
+A complete simulation follows these steps:
+
+\begin{enumerate}
+  \item build the extension (Listing~\ref{lst_build});
+  \item prepare the grid (Chapter~\ref{chapter-grid});
+  \item prepare the medium (Chapter~\ref{chapter-media});
+  \item prepare source and station JSON files
+        (Chapter~\ref{chapter-source});
+  \item write the simulation JSON configuration and run
+        \texttt{python3 -m cgfd3d config.json}
+        (Chapter~\ref{chapter-run});
+  \item inspect and plot NetCDF outputs with \texttt{post/}
+        (Chapter~\ref{chapter-post}).
+\end{enumerate}
+
+The runnable example in \texttt{preprocess/config.json} can be started
+directly after generating its example inputs:
+
+\begin{lstlisting}[language=bash,
+ caption={Run the bundled example},
+ label={lst_example_quick}]
+python3 preprocess/prep_medium/gen_eliso_lay.py
+python3 preprocess/prep_source/gen_src_stfname.py
+python3 preprocess/prep_station/gen_station.py
+python3 -m cgfd3d preprocess/config.json --verbose 101
+python3 post/plot_example.py
+\end{lstlisting}

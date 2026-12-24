@@ -1,0 +1,279 @@
+\chapter{Viscoelastic Attenuation}\label{chapter-visco}
+
+\section{Supported viscoelastic models}
+
+\texttt{viscoelastic\_iso} extends the isotropic elastic solver with
+isotropic attenuation.  Two Q-value definitions are available, matching the
+original 3D program:
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{p{0.20\textwidth}p{0.32\textwidth}p{0.40\textwidth}}
+\toprule
+\texttt{viscoelastic.type} & Configuration fields & Medium components \\
+\midrule
+\texttt{graves} & \texttt{Qs\_freq} & $(\rho,\lambda,\mu,Q_s)$ \\
+\texttt{gmb} & \texttt{Qs\_freq}, \texttt{number\_of\_maxwell},
+  \texttt{reference\_frequency}, \texttt{min\_frequency},
+  \texttt{max\_frequency} &
+  $(\rho,\lambda,\mu,Q_p,Q_s,Y_{\lambda1..N},Y_{\mu1..N})$ \\
+\bottomrule
+\end{tabular}
+\caption{Viscoelastic attenuation models and required fields.}
+\label{tab_visco_types}
+\end{table}
+
+The nested \texttt{medium.viscoelastic} section is required when
+\texttt{medium.type} is \texttt{viscoelastic\_iso} and is forbidden
+otherwise.  \texttt{Qs\_freq} must be positive.  For GMB,
+\texttt{number\_of\_maxwell} must be positive (the extension accepts up to
+$10$; the original formulation distributes $2N-1$ relaxation frequencies, so
+$N\ge2$ is recommended), and the reference, minimum, and maximum frequencies
+must be positive with $f_{\min}\le f_{\max}$.
+
+\begin{lstlisting}[caption={GMB viscoelastic medium configuration},
+label={lst_visco_gmb_cfg}]
+"medium": {
+  "type": "viscoelastic_iso",
+  "input": "import",
+  "directory": "benchmark/cases/b06/inputs/media_gmb",
+  "viscoelastic": {
+    "type": "gmb",
+    "Qs_freq": 1.0,
+    "number_of_maxwell": 2,
+    "reference_frequency": 5.0,
+    "min_frequency": 1.0,
+    "max_frequency": 15.0
+  }
+}
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Graves-Q viscoelastic medium configuration},
+label={lst_visco_graves_cfg}]
+"medium": {
+  "type": "viscoelastic_iso",
+  "input": "import",
+  "directory": "benchmark/cases/b06/inputs/media_graves",
+  "viscoelastic": {"type": "graves", "Qs_freq": 2.0}
+}
+\end{lstlisting}
+
+Through the JSON interface, viscoelastic media are usable with
+\texttt{input: "code"} and \texttt{input: "import"}.  The import file
+\texttt{media\_px0\_py0\_pz0.nc} contains the components in
+Table~\ref{tab_visco_types}: for Graves \texttt{rho}, \texttt{lambda},
+\texttt{mu}, \texttt{Qs}; for GMB \texttt{rho}, \texttt{lambda},
+\texttt{mu}, \texttt{Qp}, \texttt{Qs}, and the relaxation weights
+\texttt{Ylam1..YlamN}, \texttt{Ymu1..YmuN} (generated as described in
+Section~\ref{sec:visco_python}).  Viscoelastic \texttt{layer}/\texttt{grid}
+input would require auxiliary Qp/Qs model files that are not represented in
+the configuration schema and stops with an explicit error.
+
+\section{Graves-Q attenuation}
+
+The Graves model uses a single shear quality factor $Q_s$ field and a
+reference frequency $f_s=\texttt{Qs\_freq}$.  At the end of each completed
+time step (after the final RK stage), all active base components of the
+wavefield are multiplied by
+\[
+  A(i,j,k) = \exp\!\left(-\frac{\pi f_s\,\Delta t}{Q_s(i,j,k)}\right).
+\]
+The same multiplicative damping is applied to the three velocity components
+and the six stress components, matching the original
+\texttt{sv\_eq1st\_curv\_graves\_Qs} update.  The kernel is
+\texttt{sv\_curv\_col\_vis\_iso\_graves\_atten} in
+\texttt{src\_cuda/cuda/sv\_curv\_col\_vis\_iso\_gpu.cu}; it runs at the
+final RK stage before the ABLEXP step.  There are no extra memory-variable
+components, so \texttt{ncmp = 9}; free-surface handling is the same elastic
+traction-image/low-order treatment as for \texttt{elastic\_iso}.  The
+reference verification for Graves uses the original code with the legacy
+Graves-Q update and surface handling activated
+(\texttt{cgfd3d\_graves\_ref/main}).
+
+\section{Generalized Maxwell body (GMB)}
+
+\subsection{Memory variables and equations}
+
+The GMB model uses $N=\texttt{number\_of\_maxwell}$ Maxwell relaxation
+mechanisms.  Each mechanism carries six memory-variable components
+$J_{xx}^m,J_{yy}^m,J_{zz}^m,J_{xy}^m,J_{xz}^m,J_{yz}^m$ (ordered after the
+nine base wavefield components; component count
+$\texttt{ncmp}=9+6N$).  The constitutive equations are
+\begin{align}
+  \dot J_{ij}^m &= \omega_{l,m}\left(\dot\epsilon_{ij}-J_{ij}^m\right),\\
+  \dot T_{ij} &= \dot T_{ij}^{\mathrm{el}}
+    - \sum_{m=1}^{N}\left[
+      \lambda\,Y_{\lambda m}\,\mathrm{tr}(J^m)\,\delta_{ij}
+      + 2\mu\,Y_{\mu m}\,J_{ij}^m \right],
+\end{align}
+where $\dot\epsilon_{ij}$ is the strain-rate tensor obtained from the
+isotropic elastic stress-rate RHS $h_{ij}=\dot T_{ij}^{\mathrm{el}}$ by
+inverting the isotropic stiffness:
+\[
+  \mathrm{tr}(\dot\epsilon) = \frac{h_{xx}+h_{yy}+h_{zz}}{3\lambda+2\mu},\quad
+  \dot\epsilon_{xx} = \frac{1}{3}\left[
+    \frac{2h_{xx}-h_{yy}-h_{zz}}{2\mu}+\mathrm{tr}(\dot\epsilon)\right],
+\]
+and analogously for $\dot\epsilon_{yy},\dot\epsilon_{zz}$, with
+$\dot\epsilon_{xy}=h_{xy}/(2\mu)$,
+$\dot\epsilon_{xz}=h_{xz}/(2\mu)$,
+$\dot\epsilon_{yz}=h_{yz}/(2\mu)$.  The memory variables are integrated
+with the same four-stage RK scheme as the wavefield; their right-hand sides
+use $\omega_{l,m}$ (the GMB relaxation frequencies stored in the
+\texttt{wl} array).  In the CUDA kernel
+\texttt{sv\_curv\_col\_vis\_iso\_atten}, the elastic stress RHS is first
+computed, then the memory updates and subtraction of the memory stress are
+applied, and the fused RK accumulation is adjusted consistently.  The
+memory variables are not included in snapshot files (snapshots contain the
+base velocity/stress/strain fields), but they are part of the internal
+component list and are therefore available in station and receiver-line
+trace outputs as \texttt{Jxx0}, \texttt{Jyy0}, \texttt{Jzz0},
+\texttt{Jxy0}, \texttt{Jxz0}, \texttt{Jyz0}, \dots.
+
+The relaxed moduli $\lambda,\mu$ stored in the medium are the calibrated
+unrelaxed values described below; input $\lambda,\mu$ represent the elastic
+moduli before GMB calibration and are overwritten during setup.  The
+relaxation weights $Y_{\lambda m},Y_{\mu m}$ and the memory update
+frequencies $\omega_{l,m}$ are static per grid point (except $\omega_{l,m}$,
+which is global) and are computed once on the CPU.
+
+\subsection{Calibration procedure}
+
+The calibration follows the original \texttt{md\_vis\_GMB\_cal\_Y} routine
+in FP32 operation order.  Let
+\[
+  \omega_r = 2\pi f_{\mathrm{ref}},\quad
+  \omega_{\min}=2\pi f_{\min},\quad
+  \omega_{\max}=2\pi f_{\max},\quad
+  k_{\max}=2N-1,
+\]
+and define $k_{\max}$ log-spaced angular frequencies
+\[
+  \omega_k = \omega_{\min}
+  \left(\frac{\omega_{\max}}{\omega_{\min}}\right)^{k/(k_{\max}-1)},
+  \qquad k=0,\dots,k_{\max}-1.
+\]
+The relaxation frequencies are every second frequency,
+$\omega_{l,m} = \omega_{2m}$ for $m=0,\dots,N-1$.  For compressional and
+shear waves separately, let $Q$ be $Q_p$ or $Q_s$ (rounded to the nearest
+integer before conversion), $d=Q^{-1}$, and form the least-squares matrix
+\[
+  G_{km} = \frac{\omega_{l,m}\omega_k + \omega_{l,m}^2\,Q^{-1}}
+                {\omega_{l,m}^2 + \omega_k^2},
+  \qquad k=0,\dots,k_{\max}-1,\ m=0,\dots,N-1.
+\]
+The weights $Y_{p,m}$ and $Y_{s,m}$ solve
+\[
+  (G^T G)\,Y = G^T d,
+\]
+implemented with the original finite-precision least-squares inverse and
+pivoting (vectorized in Python over unique $Q$ values).  At the reference
+frequency, define
+\[
+  \theta_1 = 1-\sum_{m=0}^{N-1}\frac{Y_m}
+    {1+(\omega_r/\omega_{l,m})^2},\qquad
+  \theta_2 = \sum_{m=0}^{N-1}\frac{Y_m\,(\omega_r/\omega_{l,m})}
+    {1+(\omega_r/\omega_{l,m})^2},
+\]
+\[
+  R = \sqrt{\theta_1^2+\theta_2^2}.
+\]
+With input $\lambda,\mu$ and $\kappa_0=\lambda+2\mu$, the calibrated moduli
+are
+\[
+  \kappa = \kappa_0\,\frac{R+\theta_1}{2R^2},\qquad
+  \mu_{\mathrm{new}} = \mu\,\frac{R+\theta_1}{2R^2},\qquad
+  \lambda_{\mathrm{new}} = \kappa - 2\mu_{\mathrm{new}},
+\]
+where $\theta_1,\theta_2,R$ use the $Y_p$ set for $\kappa$ and the $Y_s$
+set for $\mu_{\mathrm{new}}$.  Finally,
+\[
+  Y_{\lambda m} = \left(1+\frac{2\mu_{\mathrm{new}}}
+  {\lambda_{\mathrm{new}}}\right)Y_{p,m}
+  - \frac{2\mu_{\mathrm{new}}}{\lambda_{\mathrm{new}}}Y_{s,m},
+  \qquad
+  Y_{\mu m} = Y_{s,m}.
+\]
+The GMB calibration is run during medium setup for \texttt{code},
+\texttt{import}, \texttt{layer}, and \texttt{grid} constructions (when the
+latter are supplied programmatically), using the supplied $Q_p$ and $Q_s$
+fields.  The resulting \texttt{lambda}, \texttt{mu}, \texttt{Ylam*},
+\texttt{Ymu*} arrays and the 1D \texttt{wl} vector are uploaded to the GPU
+once.  The phase velocity estimate in the stability check uses the
+conservative factor $(1+\sqrt{N\max(Y_{\lambda m},Y_{\mu m})})$ to account
+for the relaxation strength.
+
+\subsection{Free-surface stress rotation}
+
+For GMB media with a free top surface, after the final RK stage the stress
+tensor on the surface plane is transformed to the local surface frame.  The
+$3\times3$ matrix $D$ is built per surface point from the coordinate
+tangent in the $\eta$ direction and the normalized $\zeta$ covector
+\[
+  \mathbf{e}_n = \frac{\partial(x,y,z)/\partial\eta}
+  {|\partial(x,y,z)/\partial\eta|},\qquad
+  \mathbf{e}_m = \frac{(\zeta_x,\zeta_y,\zeta_z)}
+  {|(\zeta_x,\zeta_y,\zeta_z)|},\qquad
+  \mathbf{e}_0 = \mathbf{e}_n\times\mathbf{e}_m,
+\]
+with rows of $D$ given by $(\mathbf{e}_0,\mathbf{e}_n,\mathbf{e}_m)$.
+The stress is rotated to the local frame, the out-of-plane traction
+components involving the normal direction are set to zero, and the result
+is rotated back:
+\[
+  \mathbf{T}_{\mathrm{loc}} = D\,\mathbf{T}\,D^T,\qquad
+  T_{\mathrm{loc},i2}=T_{\mathrm{loc},2i}=0\ (i=0,1,2),\qquad
+  \mathbf{T}_{\mathrm{new}} = D^T\,\mathbf{T}_{\mathrm{loc}}\,D.
+\]
+This mirrors the original \texttt{sv\_curv\_col\_vis\_iso\_free\_gpu} kernel
+and is applied by \texttt{vis\_iso\_free\_rotate\_kernel}.  The matrix $D$
+is prepared once in \texttt{cgfd3d/boundary.py} and stored in the flat
+\texttt{nx*ny*9} array \texttt{matD} indexed at the surface row $k=nk2$.
+Graves-Q uses the elastic free-surface treatment (no \texttt{matD} rotation).
+
+\subsection{Python relaxation setup and preprocessing}
+\label{sec:visco_python}
+
+The GMB calibration is implemented in
+\texttt{cgfd3d/medium.py} (\texttt{\_apply\_gmb}, \texttt{\_gmb\_calibrate},
+\texttt{\_visco\_ls\_batch}).  It computes the relaxation weights and
+relaxed moduli in Python with the same FP32/double operation ordering as
+the original code; the per-step memory-variable update and stress correction
+run in CUDA.  The medium components for a GMB model are
+\texttt{rho}, \texttt{lambda}, \texttt{mu}, \texttt{Qp}, \texttt{Qs}, and
+\texttt{Ylam1..YlamN}, \texttt{Ymu1..YmuN}; \texttt{wl} is stored as a
+separate 1D tensor and passed through the extension's pointer table.
+
+The preprocessing generators create the import blocks and matching
+configuration snippets:
+
+\begin{lstlisting}[language=bash,
+caption={Generate viscoelastic import media blocks},
+label={lst_visco_prep}]
+python3 preprocess/prep_medium/gen_visco_gmb_import.py \
+  --output-dir /tmp/visco_media --nx 10 --ny 9 --nz 8 \
+  --qp 80 --qs 40 --number-of-maxwell 2 \
+  --reference-frequency 5.0 --min-frequency 1.0 --max-frequency 15.0 \
+  --json-out /tmp/visco_media/visco.json
+python3 preprocess/prep_medium/gen_visco_graves_import.py \
+  --output-dir /tmp/visco_graves --nx 10 --ny 9 --nz 8 \
+  --qs 20 --qs-freq 2.0 --json-out /tmp/visco_graves/visco.json
+\end{lstlisting}
+
+The GMB script writes \texttt{media\_px0\_py0\_pz0.nc} containing
+\texttt{rho, lambda, mu, Qp, Qs} and the calibrated
+\texttt{Ylam*}/\texttt{Ymu*} variables, and returns/saves the matching
+\texttt{viscoelastic} dictionary.  The Graves script writes
+\texttt{rho, lambda, mu, Qs} and the matching Graves dictionary.  Both
+helpers are also importable from \texttt{preprocess.prep\_medium} for
+programmatic generation in benchmark cases (\texttt{benchmark/cases/b06}).
+
+\subsection{Validation summary}
+
+The b06 import-media case includes both GMB (two Maxwell mechanisms, 135
+compared components) and Graves (63 components) runs.  Against the original
+program, the maximum relative component error is $4.80\times10^{-7}$ for GMB
+and $2.70\times10^{-7}$ for Graves, well below the $5\times10^{-5}$ target.
+All GMB relaxed moduli, relaxation weights, and memory-variable wavefields
+are finite; memory-variable components are included in the station and
+receiver-line comparison.

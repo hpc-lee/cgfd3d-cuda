@@ -1,0 +1,356 @@
+\chapter{Running Simulations}\label{chapter-run}
+
+\section{Simulation configuration}
+
+A simulation is described by one JSON file with the top-level sections
+shown in Table~\ref{tab_top_sections}.  JSON comments are not supported.
+Unknown configuration keys produce a warning that lists the recognized keys;
+unsupported fields inside \texttt{boundaries}, \texttt{medium},
+\texttt{receiver\_lines}, or \texttt{snapshots} are rejected as errors (and
+similar strict field checks apply to the viscoelastic and parallel
+sections).  Errors print to stderr and the CLI returns a non-zero exit
+status.
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{lll}
+\toprule
+Section & Required & Meaning \\
+\midrule
+\texttt{grid} & yes & Grid shape, type, and coordinate source \\
+\texttt{metric} & yes & Metric calculation or import \\
+\texttt{time} & yes & Time step, steps or duration, start time, stability check \\
+\texttt{boundaries} & yes & Boundary treatment for six faces \\
+\texttt{medium} & yes & Material type and input method \\
+\texttt{source} & yes & Source JSON file path \\
+\texttt{stations} & no & Station JSON file path \\
+\texttt{receiver\_lines} & no & Receiver-line definitions \\
+\texttt{snapshots} & no & Snapshot output definitions \\
+\texttt{output} & yes & Output directory and export switches \\
+\texttt{parallel} & no & 3D MPI process grid (required under \texttt{mpirun}) \\
+\bottomrule
+\end{tabular}
+\caption{Top-level JSON sections.}
+\label{tab_top_sections}
+\end{table}
+
+\subsection{Time control}
+
+\begin{lstlisting}[caption={Time configuration},
+label={lst_time_cfg}]
+"time": {
+  "dt": 0.001,
+  "steps": 100,
+  "start": 0.0,
+  "check_stability": true
+}
+\end{lstlisting}
+
+\texttt{start} is the initial simulation time $t_0$ in seconds (default 0,
+must be $\ge 0$).  If \texttt{dt} is omitted or null, \texttt{duration} is
+required, \texttt{steps} must not be given, \texttt{check\_stability} must
+be true, and the solver estimates \texttt{dt} from the first three
+significant digits of the CFL stability limit and sets
+\texttt{steps = round(duration / dt)}.  If \texttt{dt} is given, exactly one
+of \texttt{steps} or \texttt{duration} must be specified.  When
+\texttt{check\_stability} is true, a user-supplied \texttt{dt} must not
+exceed the estimated stability limit; when it is false, \texttt{dt} must be
+supplied and is used without a CFL check.  \texttt{elastic\_aniso} requires
+an explicit positive \texttt{dt} because time-step estimation is not
+implemented for anisotropic media (see Chapter~\ref{chapter-numerical}).
+
+\subsection{Output settings}
+
+The \texttt{output} section controls output locations, static exports, and
+the streaming chunk size:
+
+\begin{lstlisting}[caption={Output configuration},
+label={lst_output_cfg}]
+"output": {
+  "directory": "output",
+  "grid_directory": "output",
+  "medium_directory": "output",
+  "export_grid": true,
+  "export_metric": true,
+  "export_medium": true,
+  "chunk_steps": 10
+}
+\end{lstlisting}
+
+\texttt{directory} receives snapshot, station, receiver-line, and PGVAD
+files; \texttt{grid\_directory} receives \texttt{coord\_px0\_py0\_pz0.nc}
+and \texttt{metric\_px0\_py0\_pz0.nc}; \texttt{medium\_directory} receives
+\texttt{media\_px0\_py0\_pz0.nc}.  The two sub-directories default to
+\texttt{directory}.  The three export switches default to true.
+\texttt{chunk\_steps} (default 10, must be $\ge 1$) is the number of time
+steps buffered per output chunk; it affects I/O frequency and staging
+memory, not the numerical results.
+
+\subsection{Boundaries}
+
+The six sides are \texttt{x\_left}, \texttt{x\_right}, \texttt{y\_front},
+\texttt{y\_back}, \texttt{z\_bottom}, and \texttt{z\_top}.  A missing side
+defaults to \texttt{\{"type": "none"\}}.
+
+\begin{itemize}
+  \item \texttt{none}: no absorbing/free boundary condition;
+        the solver still applies the physical ghost symmetry;
+  \item \texttt{cfspml}: complex-frequency-shift PML; requires
+        \texttt{number\_of\_layers}, \texttt{alpha\_max},
+        \texttt{beta\_max}, and \texttt{ref\_vel};
+  \item \texttt{ablexp}: exponential absorbing layer; requires
+        \texttt{number\_of\_layers} and \texttt{ref\_vel};
+  \item \texttt{free}: free surface, valid only on \texttt{z\_top}.
+\end{itemize}
+
+\begin{lstlisting}[caption={Boundary configuration example},
+label={lst_bdry_cfg}]
+"boundaries": {
+  "x_left":   {"type": "cfspml", "number_of_layers": 20,
+               "alpha_max": 3.14, "beta_max": 2.0, "ref_vel": 5000.0},
+  "x_right":  {"type": "cfspml", "number_of_layers": 20,
+               "alpha_max": 3.14, "beta_max": 2.0, "ref_vel": 5000.0},
+  "y_front":  {"type": "cfspml", "number_of_layers": 20,
+               "alpha_max": 3.14, "beta_max": 2.0, "ref_vel": 5000.0},
+  "y_back":   {"type": "cfspml", "number_of_layers": 20,
+               "alpha_max": 3.14, "beta_max": 2.0, "ref_vel": 5000.0},
+  "z_bottom": {"type": "cfspml", "number_of_layers": 20,
+               "alpha_max": 3.14, "beta_max": 2.0, "ref_vel": 5000.0},
+  "z_top":    {"type": "free"}
+}
+\end{lstlisting}
+
+The number of PML layers participates in the MPI partition rule; boundary
+profiles and free-surface matrices are computed once at setup.
+
+\section{Command-line execution}
+
+After building the extension, run from the repository root:
+
+\begin{lstlisting}[language=bash,
+caption={Run a simulation},
+label={lst_run_cli}]
+python3 -m cgfd3d preprocess/config.json
+python3 -m cgfd3d config.json --verbose 101
+\end{lstlisting}
+
+\texttt{--verbose}/\texttt{-v} controls progress output: default is 1,
+detailed logs are enabled for values $>100$, diagnostics for values
+$>1000$.  Errors print to stderr and return a non-zero exit status.  On
+success the solver prints a timing line
+(\texttt{timing: preprocess=..., solve=..., total=...}) and writes the
+configured outputs.
+
+The bundled example \texttt{preprocess/config.json} is a 21$\times$17$\times$15
+Cartesian elastic-isotropic model with CFSPML on five faces, a free top
+surface, a layered basin medium (\texttt{layer} input, \texttt{loc}), one
+analytic moment source, five stations, two receiver lines, and one volume
+snapshot saved every 25 steps.  Generate its example inputs and run:
+
+\begin{lstlisting}[language=bash,
+caption={Example workflow},
+label={lst_run_example}]
+python3 setup.py build_ext --inplace
+python3 preprocess/prep_medium/gen_eliso_lay.py
+python3 preprocess/prep_source/gen_src_stfname.py
+python3 preprocess/prep_station/gen_station.py
+python3 -m cgfd3d preprocess/config.json --verbose 101
+python3 post/plot_example.py
+\end{lstlisting}
+
+Outputs are written to the directory selected by \texttt{output.directory}
+(\texttt{output/} in the example).  Each run writes NetCDF outputs as
+described in Chapter~\ref{chapter-source}; the output chunk interval is
+controlled by \texttt{output.chunk\_steps} (default 10).  The example run
+with 100 steps at \texttt{dt = 0.001} s produces a 0.74 MiB snapshot
+estimate and reports separate preprocess and solve timings.
+
+\section{MPI parallel runs}
+
+Configure the 3D process grid in JSON with
+\texttt{parallel.process\_grid = [npx, npy, npz]}; its product must equal
+the MPI process count:
+
+\begin{lstlisting}[
+caption={3D MPI process grid in configuration},
+label={lst_mpi_grid}]
+"parallel": {"process_grid": [2, 2, 1]}
+\end{lstlisting}
+
+Launch with a CUDA-aware MPI implementation:
+
+\begin{lstlisting}[language=bash,
+caption={Run with MPI},
+label={lst_mpi_run}]
+CUDA_VISIBLE_DEVICES=0,1,2,3 mpirun -np 4 python3 -m cgfd3d config.json
+\end{lstlisting}
+
+Each MPI rank uses the GPU whose visible index equals its rank (the mapping
+is controlled by \texttt{CUDA\_VISIBLE\_DEVICES}).  Rank ordering follows
+the MPI Cartesian communicator with z varying fastest.  The partition
+rules, local block sizing, three ghost layers on every side, source/station
+ownership, boundary profile reductions, and x-then-y-then-z RK-stage halo
+exchange order are described in Chapter~\ref{chapter-numerical}.  The C++
+extension calls \texttt{MPI\_Init\_thread} if halo exchange is active and
+MPI is not yet initialized; serial runs never initialize MPI.
+
+Halo slabs are packed/unpacked by CUDA kernels and transported directly
+between device buffers with CUDA-aware MPI on a non-blocking CUDA stream.
+For each RK stage, all six face receive requests are started before the
+stage update; x packing/sending follows the stage compute, then x
+wait/unpack feeds the y pack, and y wait/unpack feeds the z pack, so fresh
+x/y ghost columns populate the corner ghost cells required for trilinear
+station interpolation.  Output chunks are gathered in Python through
+\texttt{solver/distributed.py} so serial and MPI runs produce the same
+NetCDF layout.  The bundled consistency check is:
+
+\begin{lstlisting}[language=bash,
+caption={Check 4-rank MPI output against serial},
+label={lst_mpi_check}]
+python3 benchmark/mpi_consistency.py --gpu-list 0,1,2,3
+\end{lstlisting}
+
+\section{Performance and verification}
+
+\subsection{Large performance case}
+
+The large case (\texttt{benchmark/cases/large/config.json}) is a
+300$\times$200$\times$200 Cartesian grid, elastic isotropic \texttt{code}
+medium, 20-layer CFSPML on five faces, a free top surface, an analytic
+moment source, three stations, a five-point surface receiver line, one
+surface velocity snapshot every 100 steps, and grid/metric/medium export
+disabled.  It runs 100 configured steps with \texttt{dt = 0.025} s
+(2.5 s).  Measured on 2026-12-25 on an NVIDIA A40 (46 GiB, one idle GPU),
+driver 535.104.05, CUDA 11.8 (V11.8.89), PyTorch 2.7.1+cu118,
+Python 3.11.14, OpenMPI 4.1.5 with a clean \texttt{sm\_86} build; report
+\texttt{benchmark/output/reports/large\_performance.json}:
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{p{0.28\textwidth}rrrrr}
+\toprule
+Program & Wall (s) & Inner loop (s) & Preprocess (s) & Solve (s) & Peak GPU (MiB) \\
+\midrule
+cgfd3d-cuda (ours) & 12.02 & n/a & 1.59 & 8.63 & 3528 \\
+original \texttt{gpu-CGFD3D-elastic} & 10.02 & 7.00 & n/a & n/a & 3544 \\
+\bottomrule
+\end{tabular}
+\caption{Performance on the 300$\times$200$\times$200, 100-step large case.
+The original inner-loop value is for 101 iterations; our solve value is for
+the configured 100 steps.}
+\label{tab_perf}
+\end{table}
+
+The original program executes \texttt{nt\_total = steps + 1 = 101} time-loop
+iterations (its log shows \texttt{it=0 \dots it=100}), while this solver
+performs exactly the configured 100 steps.  Our per-step solve time is
+86.3 ms/step; the original inner loop is 69.3 ms/iteration.  The wall-time
+ratio is 0.834 (ours 1.20$\times$ the original wall time including Python
+and orchestration startup); the solve/loop ratio is 1.16.  Peak GPU memory
+is essentially identical (3528 MiB vs 3544 MiB, including the $\sim$7 MiB
+idle baseline, measured by polling \texttt{nvidia-smi} every 50 ms).  Large
+output files are deleted after timing; only the JSON report and logs under
+\texttt{benchmark/output/run/large/} are retained.
+
+The finite-difference time loop is memory-bandwidth bound.  Each DRP
+stencil point performs a small number of arithmetic operations while
+reading many neighboring grid values, writing derivatives, and updating
+state; arithmetic intensity is low, so performance is dominated by
+global-memory traffic, cache behavior, and kernel-launch overhead rather
+than arithmetic throughput.  Consequently the implementation fuses the RK
+combination into the inner and boundary kernels, combines the boundary,
+source, and PML work into a small number of launches, and stores the
+wavefield and PML auxiliary state in x-fastest contiguous arrays.  No
+Tensor Core, GEMM, or dense matrix-multiply kernels are used: finite
+difference stencils are sparse neighbor operations that do not map to dense
+matrix multiplication.
+
+\subsection{Correctness verification}
+
+The small benchmark suite compares against saved outputs of the original
+3D program (commit \texttt{ed6b418}; the 3D Graves reference binary carries
+the fixes needed to activate Graves-Q update and surface handling).  Relative
+error for a component is $\max|\Delta|/\max|\text{reference}|$ with
+reference magnitude pooled per physical variable across snapshots,
+stations, and receiver lines.  The acceptance target is $5\times10^{-5}$
+and the hard limit is $10^{-4}$.
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{llrrl}
+\toprule
+Case / variant & Grid / physics & Components & \texttt{max\_rel} & Status \\
+\midrule
+b01 & Cartesian CFSPML, \texttt{elastic\_iso} code, analytic moment & 90 & $3.97\times10^{-7}$ & pass \\
+b02 & Cartesian ABLEXP, \texttt{elastic\_iso} code, analytic moment & 90 & $5.77\times10^{-7}$ & pass \\
+b03 & Imported curvilinear grid, CFSPML & 90 & $4.01\times10^{-7}$ & pass \\
+b04 & Force + moment, discrete STF & 90 & $4.27\times10^{-7}$ & pass \\
+b05 loc / har / ari & Layered basin, equivalent methods & 90 & $3.74\times10^{-7}$ & pass \\
+b06 acoustic & Imported acoustic & 28 & $2.59\times10^{-7}$ & pass \\
+b06 vti & Imported VTI & 63 & $3.29\times10^{-7}$ & pass \\
+b06 aniso & Imported rotated anisotropic & 63 & $4.99\times10^{-7}$ & pass \\
+b06 gmb & Imported GMB viscoelastic & 135 & $4.80\times10^{-7}$ & pass \\
+b06 graves & Imported Graves-Q viscoelastic & 63 & $2.70\times10^{-7}$ & pass \\
+\bottomrule
+\end{tabular}
+\caption{Small-case comparison against the original 3D solver.}
+\label{tab_bench}
+\end{table}
+
+All b01--b06 variants pass with \texttt{max\_rel} between
+$2.59\times10^{-7}$ and $5.77\times10^{-7}$.  The acoustic
+\texttt{max\_trace\_rel} of $2.4\times10^{-4}$ comes from a station
+$V_y$ trace whose peak amplitude is $\sim2.7\times10^{-11}$ (near-zero by
+symmetry); its absolute error is $6.4\times10^{-15}$, and the error
+normalized by the case $V_y$ scale is $2.6\times10^{-7}$.  The b04
+reference is the linear superposition of force-only and moment-only
+original runs because the legacy \texttt{cmp\_fi\_mij == 3} path only
+activates force; PGVAD is reported separately because the legacy program
+includes one extra post-step update in PGV/PGA/PGD.  Multi-process
+consistency: b01 with process grid $[2,2,1]$ (four ranks) is bitwise
+identical (\texttt{max\_abs = 0}) to the serial run for snapshot, station,
+receiver-line, and PGVAD outputs.
+
+Benchmark commands from the repository root:
+
+\begin{lstlisting}[language=bash,
+caption={Run benchmark cases and comparison},
+label={lst_benchmark}]
+python3 benchmark/run_cases.py --list
+python3 benchmark/run_cases.py --all --gpu 0
+python3 benchmark/run_cases.py --case b05 --variant har --gpu 0
+python3 benchmark/run_cases.py --case large --gpu 0
+python3 benchmark/mpi_consistency.py --gpu-list 0,1,2,3
+\end{lstlisting}
+
+\section{Testing}
+
+\begin{lstlisting}[language=bash,
+caption={Run the unit and end-to-end test suite},
+label={lst_tests}]
+python3 -m unittest discover -s tests
+\end{lstlisting}
+
+The test suite covers configuration parsing and validation, grid and metric
+construction, 3D localization and depth conversion, medium processing
+(including viscoelastic GMB calibration), boundary coefficients, FD tables,
+source/station/output modules, the extension interface contract, small GPU
+runs for every medium type, and MPI halo helpers.  Tests requiring saved
+original reference outputs are skipped unless \texttt{CGFD3D\_REF\_DIR} is
+set.  In the current verification environment the suite reports 142 tests,
+OK, with 6 skipped.
+
+\section{Error conditions and diagnostics}
+
+Typical errors include invalid JSON fields, missing input files, unsupported
+media or equivalent methods, grid/medium shape mismatches, invalid MPI
+process-grid products, time step exceeding the estimated stability limit,
+source points outside the domain, and the explicitly unsupported features
+listed in Chapter~\ref{chapter-intro}.  Use \texttt{--verbose 101} or higher
+to print detailed setup information: grid bounds and local block shapes,
+metric mode, medium type/input/method, time settings and estimated
+\texttt{dtmax}, source localization indices and fractional increments,
+station/line/snapshot counts, and extension diagnostics.  For MPI runs only
+rank 0 prints progress logs.

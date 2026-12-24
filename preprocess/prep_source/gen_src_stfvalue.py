@@ -1,6 +1,6 @@
 """Generate a 3-D source JSON file with discrete source-time-function samples.
 
-Python translation of ``example/prep_source/gen_src_stfvalue.m``.  Samples
+Python translation of the original 3-D MATLAB ``gen_src_stfvalue.m``.  Samples
 for each source are evaluated from the selected wavelet and written into the
 ``stf``/``samples`` arrays of the JSON format read by ``cgfd3d.io.source``.
 """
