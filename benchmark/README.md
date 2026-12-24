@@ -93,6 +93,12 @@ legacy build.
   additional surface update in PGV/PGA/PGD.  PGVAD comparisons are saved
   separately under `pgvad_components` in the reports and are not part of the
   pass threshold.
+- **Layer har/ari near-interface rule**: the legacy `isEqual()` in
+  `media_utility.cpp` calls unqualified `abs(a - b)` on a float difference,
+  which truncates to `int`; interface averaging therefore triggers whenever
+  `|dz| < 1.0` model length unit rather than at `FLT_EPSILON`.  The Python
+  layer evaluator uses the same condition so `layer` media `har`/`ari`
+  exports match the original bitwise, including interface subpoints.
 
 ## Verification results
 

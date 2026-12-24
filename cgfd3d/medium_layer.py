@@ -117,8 +117,10 @@ def _eval_layer_points(x: torch.Tensor, y: torch.Tensor, z: torch.Tensor,
                     "please check the input md3lay file!"
                 )
 
-        close_m = (e_m - zq).abs() < FLT_EPSILON
-        avg0 = below & (dz.abs() < FLT_EPSILON)
+        # Original isEqual() calls unqualified abs() on a float difference,
+        # which truncates to int; averaging therefore triggers for |dz| < 1.0.
+        close_m = (e_m - zq).abs() < 1.0
+        avg0 = below & (dz.abs() < 1.0)
         if bool(avg0.any()):
             first = find_first_ge(zq, elev)
             new_mi = first - 1
