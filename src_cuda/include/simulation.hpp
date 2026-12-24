@@ -13,7 +13,7 @@
 
 namespace cgfd3d {
 
-constexpr int kSimulationAbiVersion = 1;
+constexpr int kSimulationAbiVersion = 2;
 
 struct ReceiverInfo {
   std::string name;

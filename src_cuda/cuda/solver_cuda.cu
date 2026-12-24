@@ -59,6 +59,7 @@ enum BufferIndex : int {
   kBufHaloSendZ, kBufHaloRecvZ,
   kBufSampleIndex, kBufSampleWeights, kBufSampleAccum,
   kBufAblexpEx, kBufAblexpEy, kBufAblexpEz,
+  kBufScales,
   kBufSnapshotBase,
 };
 
@@ -477,6 +478,8 @@ struct Simulation::Impl {
   int medium_kind_ = 0;
   int top_free_ = 0;
   int ablexp_enable_ = 0;
+  bool lowmem_ = false;
+  const float* qscales_ = nullptr;
   float* matVx2Vz_d = nullptr;
   float* matVy2Vz_d = nullptr;
   PmlLaunchDesc pml_base{};
@@ -620,6 +623,7 @@ struct Simulation::Impl {
     sample_capacity = static_cast<size_t>(next_i());
     sample_accum_stride = next_i();
     ablexp_enable_ = next_i();
+    lowmem_ = next_i() != 0;
     dt = next_f();
     t0 = next_f();
     qs_freq_ = next_f();
@@ -1149,6 +1153,10 @@ struct Simulation::Impl {
     }
 
     // Raw parameter views into PyTorch-owned tensors.
+    qscales_ = ptr<float>(kBufScales);
+    if (lowmem_ && qscales_ == nullptr) {
+      throw std::runtime_error("missing FP16 scale buffer");
+    }
     matVx2Vz_d = ptr<float>(kBufBoundaryMatVx2Vz);
     matVy2Vz_d = ptr<float>(kBufBoundaryMatVy2Vz);
     size_t extra_count = 0;

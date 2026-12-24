@@ -96,7 +96,7 @@ class TestSolverInterface(unittest.TestCase):
 
     def test_abi_and_alloc_shapes(self):
         self.assertEqual(_cuda.ABI_VERSION, ABI_VERSION)
-        self.assertEqual(ABI_VERSION, 1)
+        self.assertEqual(ABI_VERSION, 2)
         inputs, md, params, bufs = self._make_setup()
         siz = int(inputs.nx) * int(inputs.ny) * int(inputs.nz)
         self.assertEqual(tuple(bufs["wave"].shape), (4, 9, siz))
@@ -125,8 +125,8 @@ class TestSolverInterface(unittest.TestCase):
         self.assertEqual(names[0], "s1")
         self.assertEqual(names[1], "line1")
         self.assertEqual(names[2], "snap")
-        # BufferIndex snapshot base is 84 in the C++ layout.
-        self.assertEqual(len(ptrs), 84 + 1)
+        # BufferIndex snapshot base is 85 in the C++ layout.
+        self.assertEqual(len(ptrs), 85 + 1)
         sim = _cuda.Simulation(inputs, md, params, bufs, ABI_VERSION)
         meta = sim.metadata()
         validate_metadata(meta)

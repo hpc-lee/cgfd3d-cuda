@@ -7,8 +7,9 @@ from typing import Any, Dict
 import torch
 
 from .contract import solver_ncmp
+from .scaling import SCALE_VECTOR_LEN
 
-ABI_VERSION = 1
+ABI_VERSION = 2
 
 _METRIC_NAMES = (
     "jac",
@@ -110,6 +111,10 @@ def simulation_setup(
     dt = float(params["dt"])
     t0 = float(params.get("t0", 0.0))
     ablexp_enable = int(bdata.get("is_enable_ablexp", 0))
+    lowmem = bool(params.get("lowmem_fp16", False))
+    wave_tensor = buffers.get("wave")
+    if wave_tensor is not None and wave_tensor.dtype == torch.float16:
+        lowmem = True
 
     src_total = _scalar_int(source.get("total_number", 0))
     src_max_nt = _scalar_int(source.get("max_nt", 0))
@@ -181,6 +186,7 @@ def simulation_setup(
         int(sample_index.numel()),
         accum_stride,
         ablexp_enable,
+        1 if lowmem else 0,
     ]
     vf: list[float] = [dt, t0, qs_freq]
     names: list[str] = []
@@ -309,14 +315,15 @@ def simulation_setup(
         ptrs.append(addr)
         return numel
 
+    coef_dtype = torch.float16 if lowmem else torch.float32
     add("wave", expected=4 * ncmp * siz_icmp)
     add("pml_aux", required=False, expected=4 * pml_aux_layer_len)
     for name in _METRIC_NAMES:
-        add(f"metric_{name}", expected=siz_icmp)
+        add(f"metric_{name}", dtype=coef_dtype, expected=siz_icmp)
     active_medium = _active_medium_names(md, medium_kind)
     for name in _MEDIUM_KEYS:
         if name in active_medium:
-            add(f"medium_{name}", expected=siz_icmp)
+            add(f"medium_{name}", dtype=coef_dtype, expected=siz_icmp)
         else:
             ptrs.append(0)
     src_next = src_total * src_max_ext
@@ -382,6 +389,8 @@ def simulation_setup(
     add("boundary_ablexp_Ex", required=False, expected=nx)
     add("boundary_ablexp_Ey", required=False, expected=ny)
     add("boundary_ablexp_Ez", required=False, expected=nz)
+    add("scales", required=False, dtype=torch.float32,
+        expected=(SCALE_VECTOR_LEN if lowmem else None))
     for key in snap_ptr_keys:
         add(key, required=False)
     extra_keys: list[str] = []
@@ -399,7 +408,14 @@ def simulation_setup(
             extra_keys.extend([f"Ylam{m + 1}", f"Ymu{m + 1}"])
     elif medium_kind == 5 and visco_kind == 1:
         extra_keys = ["Qs"]
+    def _medium_dtype(name: str) -> torch.dtype:
+        if not lowmem:
+            return torch.float32
+        if name == "wl" or name.startswith("Ylam") or name.startswith("Ymu"):
+            return torch.float32
+        return torch.float16
+
     for name in extra_keys:
         expected = nmaxwell if name == "wl" else siz_icmp
-        add(f"medium_{name}", expected=expected)
+        add(f"medium_{name}", dtype=_medium_dtype(name), expected=expected)
     return vi, vf, ptrs, names

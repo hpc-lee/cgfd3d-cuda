@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, Optional, Sequence
 
 import torch
 
 from .contract import solver_ncmp
+from .scaling import (
+    MEDIUM_SCALE_BASE,
+    MEDIUM_SCALE_ORDER,
+    METRIC_SCALE_BASE,
+    METRIC_SCALE_INDEX,
+    SCALE_VECTOR_LEN,
+    quantize_half_cpu,
+    tensor_scale,
+)
 
 _METRIC_NAMES = (
     "jac",
@@ -108,12 +118,14 @@ def allocate_device_buffers(inputs, md, params: Dict[str, Any],
                             wave_scales: Optional[Sequence[float]] = None
                             ) -> Dict[str, torch.Tensor]:
     """Allocate all persistent GPU arrays as torch tensors."""
-    if lowmem_fp16:
-        raise NotImplementedError(
-            "cgfd3d low-memory FP16 mode is not implemented (FP32 only)"
-        )
-    del wave_scales
     device = _select_device(inputs)
+    if lowmem_fp16 is None:
+        if "lowmem_fp16" in params:
+            lowmem_fp16 = bool(params["lowmem_fp16"])
+        else:
+            lowmem_fp16 = (
+                os.environ.get("CGFD3D_LOWMEM", "").strip().lower() == "fp16"
+            )
     nx = int(inputs.nx)
     ny = int(inputs.ny)
     nz = int(inputs.nz)
@@ -149,24 +161,61 @@ def allocate_device_buffers(inputs, md, params: Dict[str, Any],
             (4, 0), dtype=torch.float32, device=device
         )
 
-    # Metric arrays (full grid including ghosts).
-    for name in _METRIC_NAMES:
-        buffers[f"metric_{name}"] = _to_gpu(
-            getattr(inputs, name), torch.float32, device
-        )
+    if lowmem_fp16:
+        if wave_scales is None:
+            raise RuntimeError("wave_scales are required for lowmem fp16")
+        if len(wave_scales) != ncmp:
+            raise RuntimeError("wave_scales length does not match components")
+        scales_cpu = torch.ones(SCALE_VECTOR_LEN, dtype=torch.float32)
+        for i in range(ncmp):
+            scales_cpu[i] = float(wave_scales[i])
+        for name in _METRIC_NAMES:
+            src = getattr(inputs, name)
+            sc = tensor_scale(src)
+            scales_cpu[METRIC_SCALE_BASE + METRIC_SCALE_INDEX[name]] = sc
+            buffers[f"metric_{name}"] = quantize_half_cpu(src, sc).to(
+                device=device
+            )
+        for name in md.component_names():
+            if name == "wl":
+                continue
+            src = md.raw_component(name)
+            if name in MEDIUM_SCALE_ORDER:
+                sc = tensor_scale(src)
+                slot = MEDIUM_SCALE_ORDER.index(name)
+                scales_cpu[MEDIUM_SCALE_BASE + slot] = sc
+                buffers[f"medium_{name}"] = quantize_half_cpu(src, sc).to(
+                    device=device
+                )
+            else:
+                buffers[f"medium_{name}"] = _to_gpu(
+                    src, torch.float32, device
+                )
+        if md.kind == 5 and int(getattr(md, "visco_kind", 0)) == 2:
+            wl = md.wl
+            if wl is None:
+                raise RuntimeError("missing GMB wl tensor")
+            buffers["medium_wl"] = _to_gpu(wl, torch.float32, device)
+        buffers["scales"] = scales_cpu.to(device=device).contiguous()
+    else:
+        # Metric arrays (full grid including ghosts).
+        for name in _METRIC_NAMES:
+            buffers[f"metric_{name}"] = _to_gpu(
+                getattr(inputs, name), torch.float32, device
+            )
 
-    # Medium components (all grid-valued components plus GMB wl).
-    for name in md.component_names():
-        if name == "wl":
-            continue
-        buffers[f"medium_{name}"] = _to_gpu(
-            md.raw_component(name), torch.float32, device
-        )
-    if md.kind == 5 and int(getattr(md, "visco_kind", 0)) == 2:
-        wl = md.wl
-        if wl is None:
-            raise RuntimeError("missing GMB wl tensor")
-        buffers["medium_wl"] = _to_gpu(wl, torch.float32, device)
+        # Medium components (all grid-valued components plus GMB wl).
+        for name in md.component_names():
+            if name == "wl":
+                continue
+            buffers[f"medium_{name}"] = _to_gpu(
+                md.raw_component(name), torch.float32, device
+            )
+        if md.kind == 5 and int(getattr(md, "visco_kind", 0)) == 2:
+            wl = md.wl
+            if wl is None:
+                raise RuntimeError("missing GMB wl tensor")
+            buffers["medium_wl"] = _to_gpu(wl, torch.float32, device)
 
     # Source arrays/metadata (empty arrays when inactive).
     source = getattr(inputs, "source", None) or {}
