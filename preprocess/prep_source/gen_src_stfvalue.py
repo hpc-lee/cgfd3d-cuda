@@ -18,7 +18,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from preprocess.prep_source.source_io import write_source_json, write_src_text
+from preprocess.prep_source.source_io import write_source_json
 from preprocess.prep_source.wavelets import evaluate
 
 # Editable source parameters (SI units; physical x/y/z coordinates).
@@ -86,17 +86,10 @@ def main(argv=None) -> int:
         "--output", default=str(here.parent / "source_discrete.json"),
         help="output source JSON path",
     )
-    parser.add_argument(
-        "--src-output", default="",
-        help="optional ASCII .src output path",
-    )
     args = parser.parse_args(argv)
     data = build_source()
     write_source_json(args.output, data)
     print(f"wrote {args.output}")
-    if args.src_output:
-        write_src_text(args.src_output, data)
-        print(f"wrote {args.src_output}")
     return 0
 
 

@@ -177,10 +177,9 @@ python3 preprocess/prep_source/gen_src_stfvalue.py --output source_discrete.json
 
 Both scripts have editable parameters at the top (event name, number of
 sources, positions with $x,y,z$, mechanism, wavelet, force/moment weights)
-and accept \texttt{--output} and an optional \texttt{--src-output} path to
-also emit the ASCII \texttt{.src} layout.  The wavelets are defined
-in \texttt{preprocess/prep\_source/wavelets.py}; \texttt{source\_io.py} and
-\texttt{src\_export.py} provide JSON and ASCII writing helpers.
+and accept \texttt{--output}.  The wavelets are defined in
+\texttt{preprocess/prep\_source/wavelets.py}, and
+\texttt{source\_io.py} writes the source JSON format.
 
 \section{Station file}
 

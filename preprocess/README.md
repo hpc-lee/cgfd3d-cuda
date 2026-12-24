@@ -50,7 +50,8 @@ in the JSON configuration (the example uses `output/` at the repository root).
   - `gen_src_stfname.py`: analytic wavelet source JSON (`preprocess/source.json`)
     with 3-D `y` coordinates and force/moment mechanisms.
   - `gen_src_stfvalue.py`: discrete source-time-function sample source JSON.
-  - `source_io.py`, `src_export.py`: JSON writer and `.src` exporter.
+  - `source_io.py`: JSON writer plus the `.src` exporter used by benchmark
+    reference generation.
   - `wavelets.py`: Ricker, Gaussian and derivative wavelets.
 - `prep_station/gen_station.py`: generates `preprocess/station.json`.
 - `prepare_physical_coordinates.py`: converts 3-D depth points (`x y z flag`,
@@ -148,8 +149,7 @@ Then configure `"medium": {"type": "viscoelastic_iso", "input": "import",
 
 Edit the parameters at the top of `prep_source/gen_src_stfname.py` or
 `prep_source/gen_src_stfvalue.py` and run them; both default to writing under
-`preprocess/`.  `--output` selects another path and `--src-output` also emits
-the ASCII `.src` layout used by benchmark reference runs.
+`preprocess/`.  `--output` selects another path.
 
 `prep_station/gen_station.py` writes a line of stations at the script-defined
 coordinates; `--output` selects another path.
