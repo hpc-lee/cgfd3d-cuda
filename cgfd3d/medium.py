@@ -186,9 +186,10 @@ def _vti_constants():
     return rho, c11, c13, c33, c55, c66
 
 
-def _build_code_components(kind: int, visco_kind: int,
-                           shape) -> Tuple[Dict[str, torch.Tensor],
-                                           Dict[str, Any]]:
+def build_code_components(kind: int, visco_kind: int,
+                          shape) -> Tuple[Dict[str, torch.Tensor],
+                                          Dict[str, Any]]:
+    """Build constant medium component tensors for the built-in ``code`` input."""
     visco_meta: Dict[str, Any] = {}
     if kind == 1:
         rho = f32(1500.0)
@@ -543,9 +544,10 @@ def _gmb_calibrate(comps: Dict[str, torch.Tensor], nmaxwell: int,
     }
 
 
-def _apply_gmb(md_components: Dict[str, torch.Tensor],
-               nmaxwell: int, refer_freq: float, min_freq: float,
-               max_freq: float, shape) -> Dict[str, torch.Tensor]:
+def apply_gmb(md_components: Dict[str, torch.Tensor],
+              nmaxwell: int, refer_freq: float, min_freq: float,
+              max_freq: float, shape) -> Dict[str, torch.Tensor]:
+    """Calibrate GMB weights and relaxed moduli and add Ylam/Ymu/wl fields."""
     res = _gmb_calibrate(
         md_components, nmaxwell, refer_freq, min_freq, max_freq, shape
     )
@@ -794,7 +796,7 @@ def _build_grid_components_visco(inputs, params: Dict[str, Any],
         comps["Qs"] = medium_grid.evaluate_grid_one_component(
             inputs, qs_model, method
         )
-        comps = _apply_gmb(
+        comps = apply_gmb(
             comps, visco["nmaxwell"], visco["refer_freq"],
             visco["min_freq"], visco["max_freq"], shape,
         )
@@ -841,7 +843,7 @@ def _build_layer_components_visco(inputs, params: Dict[str, Any],
         comps["Qs"] = medium_layer.evaluate_layer_one_component(
             inputs, qs_model, method
         )
-        comps = _apply_gmb(
+        comps = apply_gmb(
             comps, visco["nmaxwell"], visco["refer_freq"],
             visco["min_freq"], visco["max_freq"], shape,
         )
@@ -887,11 +889,11 @@ def build_medium(inputs, params: Dict[str, Any]) -> Medium:
     shape = (nz, ny, nx)
 
     if way == "code":
-        comps, _meta = _build_code_components(
+        comps, _meta = build_code_components(
             kind, visco["visco_kind"], shape
         )
         if kind == 5 and visco["visco_kind"] == 2:
-            comps = _apply_gmb(
+            comps = apply_gmb(
                 comps, visco["nmaxwell"], visco["refer_freq"],
                 visco["min_freq"], visco["max_freq"], shape,
             )
@@ -902,7 +904,7 @@ def build_medium(inputs, params: Dict[str, Any]) -> Medium:
         )
         if kind == 5 and visco["visco_kind"] == 2:
             # GMB calibration is applied after medium import as well.
-            comps = _apply_gmb(
+            comps = apply_gmb(
                 comps, visco["nmaxwell"], visco["refer_freq"],
                 visco["min_freq"], visco["max_freq"], shape,
             )

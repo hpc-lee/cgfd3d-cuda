@@ -17,7 +17,7 @@ from cgfd3d.io.media import (
     medium_component_names,
     write_media_file,
 )
-from cgfd3d.medium import _apply_gmb, _build_code_components
+from cgfd3d.medium import apply_gmb
 from cgfd3d.numeric import f32
 
 F32 = torch.float32
@@ -128,7 +128,7 @@ def visco_gmb_components(shape, rho: float = 1600.0, vp: float = 2800.0,
     comps, _ = elastic_iso_components(shape, rho, vp, vs)
     comps["Qp"] = _full(shape, qp)
     comps["Qs"] = _full(shape, qs)
-    comps = _apply_gmb(
+    comps = apply_gmb(
         comps, int(nmaxwell), float(reference_frequency),
         float(min_frequency), float(max_frequency), shape,
     )

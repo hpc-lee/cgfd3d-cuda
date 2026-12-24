@@ -232,7 +232,7 @@ Graves-Q uses the elastic free-surface treatment (no \texttt{matD} rotation).
 \label{sec:visco_python}
 
 The GMB calibration is implemented in
-\texttt{cgfd3d/medium.py} (\texttt{\_apply\_gmb}, \texttt{\_gmb\_calibrate},
+\texttt{cgfd3d/medium.py} (\texttt{apply\_gmb}, \texttt{\_gmb\_calibrate},
 \texttt{\_visco\_ls\_batch}).  It computes the relaxation weights and
 relaxed moduli in Python with FP32/double operation ordering; the per-step
 memory-variable update and stress correction
