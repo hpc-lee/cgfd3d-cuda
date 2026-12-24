@@ -109,7 +109,7 @@ With \texttt{"stf": {"type": "discrete", "dt": ..., "nt": ...}}, source
 records provide \texttt{samples} arrays of length \texttt{nt}, sampled at
 \texttt{tstart + k*dt} ($k=0,\dots,nt-1$).  The samples are interpolated at
 each RK stage time with a four-point piecewise Lagrange interpolation
-(order 3) matching the original program:
+(order 3):
 \begin{itemize}
   \item force: \texttt{force\_x}, \texttt{force\_y}, \texttt{force\_z};
   \item moment: \texttt{moment\_xx}, \texttt{moment\_yy},
@@ -178,7 +178,7 @@ python3 preprocess/prep_source/gen_src_stfvalue.py --output source_discrete.json
 Both scripts have editable parameters at the top (event name, number of
 sources, positions with $x,y,z$, mechanism, wavelet, force/moment weights)
 and accept \texttt{--output} and an optional \texttt{--src-output} path to
-also emit the original ASCII \texttt{.src} layout.  The wavelets are defined
+also emit the ASCII \texttt{.src} layout.  The wavelets are defined
 in \texttt{preprocess/prep\_source/wavelets.py}; \texttt{source\_io.py} and
 \texttt{src\_export.py} provide JSON and ASCII writing helpers.
 
@@ -207,8 +207,8 @@ physical $z$ with the same FP32 surface-row interpolation used by
 \texttt{prepare\_physical\_coordinates.py}.  Stations are located on each
 process block and owned once by the block containing the cell's lower-left
 node.  Traces are interpolated with the eight surrounding nodes using the
-trilinear weights from the fractional offsets $(d_i,d_j,d_k)$ (the original
-interpolation stencil order is preserved).
+trilinear weights from the fractional offsets $(d_i,d_j,d_k)$ (with a fixed
+interpolation stencil order).
 
 \begin{lstlisting}[language=bash,
 caption={Generate the example station JSON},
@@ -251,7 +251,7 @@ label={lst_receiver_lines}]
 Line points are exact grid nodes at
 $(i,j,k) = \texttt{start} + n\cdot\texttt{increment}$ ($n=0,\dots,
 \texttt{count}-1$); they are not interpolated.  \texttt{seq} stores the
-original line-point index $n$.  Points outside the grid are omitted with a
+line-point index $n$.  Points outside the grid are omitted with a
 warning.  Line coordinates are taken from the physical grid coordinates at
 those nodes.
 

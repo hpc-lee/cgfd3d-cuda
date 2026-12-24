@@ -47,7 +47,7 @@ def _to_netcdf_array(value):
 
 
 def _compute_strain_traces(seismo, cmp_names, lam0: float, mu0: float):
-    """Convert isotropic stress traces to strain (original 3D formulas)."""
+    """Convert isotropic stress traces to strain with isotropic formulas."""
     if isinstance(seismo, torch.Tensor):
         arr = seismo.detach().cpu().numpy()
     else:
@@ -116,8 +116,8 @@ class _SnapshotWriter:
                     )
         if int(meta["out_strain"]) == 1:
             if is_acoustic:
-                # The original acoustic snapshot layout defines Eii but does
-                # not populate it; keep the variable for format parity.
+                # Acoustic snapshots define Eii for format parity but do
+                # not populate it.
                 self.ds.createVariable("Eii", "f4", dims)
             else:
                 for name in ("Exx", "Eyy", "Ezz", "Exy", "Exz", "Eyz"):

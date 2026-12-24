@@ -233,21 +233,21 @@ Python 3.11.14, OpenMPI 4.1.5 with a clean \texttt{sm\_86} build; report
 Program & Wall (s) & Inner loop (s) & Preprocess (s) & Solve (s) & Peak GPU (MiB) \\
 \midrule
 cgfd3d-cuda (ours) & 12.02 & n/a & 1.59 & 8.63 & 3528 \\
-original \texttt{gpu-CGFD3D-elastic} & 10.02 & 7.00 & n/a & n/a & 3544 \\
+reference run & 10.02 & 7.00 & n/a & n/a & 3544 \\
 \bottomrule
 \end{tabular}
 \caption{Performance on the 300$\times$200$\times$200, 100-step large case.
-The original inner-loop value is for 101 iterations; our solve value is for
+The reference inner-loop value is for 101 iterations; our solve value is for
 the configured 100 steps.}
 \label{tab_perf}
 \end{table}
 
-The original program executes \texttt{nt\_total = steps + 1 = 101} time-loop
-iterations (its log shows \texttt{it=0 \dots it=100}), while this solver
-performs exactly the configured 100 steps.  Our per-step solve time is
-86.3 ms/step; the original inner loop is 69.3 ms/iteration.  The wall-time
-ratio is 0.834 (ours 1.20$\times$ the original wall time including Python
-and orchestration startup); the solve/loop ratio is 1.16.  Peak GPU memory
+The reference run executes \texttt{nt\_total = steps + 1 = 101} time-loop
+iterations, while this solver performs exactly the configured 100 steps.
+Our per-step solve time is 86.3 ms/step; the reference inner loop is
+69.3 ms/iteration.  The wall-time ratio is 0.834 (ours 1.20$\times$ the
+reference wall time including Python and orchestration startup); the
+solve/loop ratio is 1.16.  Peak GPU memory
 is essentially identical (3528 MiB vs 3544 MiB, including the $\sim$7 MiB
 idle baseline, measured by polling \texttt{nvidia-smi} every 50 ms).  Large
 output files are deleted after timing; only the JSON report and logs under
@@ -268,9 +268,9 @@ matrix multiplication.
 
 \subsection{Correctness verification}
 
-The small benchmark suite compares against saved outputs of the original
-3D program (commit \texttt{ed6b418}; the 3D Graves reference binary carries
-the fixes needed to activate Graves-Q update and surface handling).  Relative
+The small benchmark suite compares against saved reference outputs (commit
+\texttt{ed6b418}; the Graves reference binary carries the fixes needed to
+activate the Graves-Q update and surface handling).  Relative
 error for a component is $\max|\Delta|/\max|\text{reference}|$ with
 reference magnitude pooled per physical variable across snapshots,
 stations, and receiver lines.  The acceptance target is $5\times10^{-5}$
@@ -295,7 +295,7 @@ b06 gmb & Imported GMB viscoelastic & 135 & $4.80\times10^{-7}$ & pass \\
 b06 graves & Imported Graves-Q viscoelastic & 63 & $2.70\times10^{-7}$ & pass \\
 \bottomrule
 \end{tabular}
-\caption{Small-case comparison against the original 3D solver.}
+\caption{Small-case comparison against saved reference outputs.}
 \label{tab_bench}
 \end{table}
 
@@ -306,9 +306,9 @@ $V_y$ trace whose peak amplitude is $\sim2.7\times10^{-11}$ (near-zero by
 symmetry); its absolute error is $6.4\times10^{-15}$, and the error
 normalized by the case $V_y$ scale is $2.6\times10^{-7}$.  The b04
 reference is the linear superposition of force-only and moment-only
-original runs because the legacy \texttt{cmp\_fi\_mij == 3} path only
-activates force; PGVAD is reported separately because the legacy program
-includes one extra post-step update in PGV/PGA/PGD.  Multi-process
+reference runs because the \texttt{cmp\_fi\_mij == 3} input path activates
+only force; PGVAD is reported separately because the reference run includes
+one extra post-step update in PGV/PGA/PGD.  Multi-process
 consistency: b01 with process grid $[2,2,1]$ (four ranks) is bitwise
 identical (\texttt{max\_abs = 0}) to the serial run for snapshot, station,
 receiver-line, and PGVAD outputs.
@@ -338,7 +338,7 @@ construction, 3D localization and depth conversion, medium processing
 (including viscoelastic GMB calibration), boundary coefficients, FD tables,
 source/station/output modules, the extension interface contract, small GPU
 runs for every medium type, and MPI halo helpers.  Tests requiring saved
-original reference outputs are skipped unless \texttt{CGFD3D\_REF\_DIR} is
+reference outputs are skipped unless \texttt{CGFD3D\_REF\_DIR} is
 set.  In the current verification environment the suite reports 142 tests,
 OK, with 6 skipped.
 

@@ -1,9 +1,9 @@
 """3D domain decomposition and MPI process-grid helpers.
 
-The partition rule follows the original ``gd_t.cu``: CFSPML layers are added
-to the physical point count before taking the average, the remainder is given
-to the lower process coordinates, and boundary processes on physical outer
-sides subtract their CFSPML layer count.  Every process owns a contiguous
+The partition rule adds CFSPML layers to the physical point count before
+taking the average, gives the remainder to the lower process coordinates,
+and subtracts the CFSPML layer count on boundary processes at physical outer
+sides.  Every process owns a contiguous
 block in x, y and z; solver arrays add ``nghosts`` (3) layers on each side.
 """
 

@@ -27,7 +27,7 @@ runs in Python with CPU PyTorch; persistent GPU buffers are PyTorch CUDA
 tensors.  The extension receives raw device pointers and metadata once per
 simulation.  Serial runs never initialize MPI; multi-GPU runs use
 CUDA-aware MPI on a 3D process grid for device-to-device halo exchange.
-This release is the FP32 implementation (phase 1).
+This release implements FP32 arithmetic throughout.
 
 \section{Supported features}
 
@@ -72,12 +72,12 @@ This release is the FP32 implementation (phase 1).
 
 \noindent Features not supported or restricted in this release:
 \begin{itemize}
-  \item \textbf{Reduced-precision low-memory storage (phase 2) is not
+  \item \textbf{Reduced-precision low-memory storage is not
         implemented.}  All persistent state and arithmetic are FP32;
         requesting a low-memory allocation fails with an explicit error,
         and no low-memory environment mode is provided.
-  \item The legacy \texttt{tti} equivalent-medium method has been removed
-        and is rejected with an explicit error.  TTI physics is available
+  \item The \texttt{tti} equivalent-medium method is not supported and is
+        rejected with an explicit error.  TTI physics is available
         through \texttt{elastic\_aniso} with TTI/Thomsen/Bond property
         formats and Bond rotation; it is not an equivalent-medium averaging
         method.
@@ -95,7 +95,7 @@ This release is the FP32 implementation (phase 1).
         computed for all non-acoustic media (direct isotropic formulas for
         isotropic/viscoelastic, $6\times6$ stiffness inversion for VTI and
         anisotropic).
-  \item Output is NetCDF only; legacy SAC output is not produced.
+  \item Output is NetCDF only; SAC output is not produced.
 \end{itemize}
 
 \section{Requirements and build}

@@ -3,8 +3,7 @@
 \section{Supported viscoelastic models}
 
 \texttt{viscoelastic\_iso} extends the isotropic elastic solver with
-isotropic attenuation.  Two Q-value definitions are available, matching the
-original 3D program:
+isotropic attenuation.  Two Q-value definitions are available:
 
 \begin{table}[h!]
 \centering
@@ -27,7 +26,7 @@ The nested \texttt{medium.viscoelastic} section is required when
 \texttt{medium.type} is \texttt{viscoelastic\_iso} and is forbidden
 otherwise.  \texttt{Qs\_freq} must be positive.  For GMB,
 \texttt{number\_of\_maxwell} must be positive (the extension accepts up to
-$10$; the original formulation distributes $2N-1$ relaxation frequencies, so
+$10$; the formulation distributes $2N-1$ relaxation frequencies, so
 $N\ge2$ is recommended), and the reference, minimum, and maximum frequencies
 must be positive with $f_{\min}\le f_{\max}$.
 
@@ -79,16 +78,15 @@ wavefield are multiplied by
   A(i,j,k) = \exp\!\left(-\frac{\pi f_s\,\Delta t}{Q_s(i,j,k)}\right).
 \]
 The same multiplicative damping is applied to the three velocity components
-and the six stress components, matching the original
+and the six stress components, matching the
 \texttt{sv\_eq1st\_curv\_graves\_Qs} update.  The kernel is
 \texttt{sv\_curv\_col\_vis\_iso\_graves\_atten} in
 \texttt{src\_cuda/cuda/sv\_curv\_col\_vis\_iso\_gpu.cu}; it runs at the
 final RK stage before the ABLEXP step.  There are no extra memory-variable
 components, so \texttt{ncmp = 9}; free-surface handling is the same elastic
-traction-image/low-order treatment as for \texttt{elastic\_iso}.  The
-reference verification for Graves uses the original code with the legacy
-Graves-Q update and surface handling activated
-(\texttt{cgfd3d\_graves\_ref/main}).
+traction-image/low-order treatment as for \texttt{elastic\_iso}.  Reference
+verification for Graves uses a build with the Graves-Q update and surface
+handling enabled.
 
 \section{Generalized Maxwell body (GMB)}
 
@@ -139,8 +137,8 @@ which is global) and are computed once on the CPU.
 
 \subsection{Calibration procedure}
 
-The calibration follows the original \texttt{md\_vis\_GMB\_cal\_Y} routine
-in FP32 operation order.  Let
+The calibration follows the \texttt{md\_vis\_GMB\_cal\_Y} routine in FP32
+operation order.  Let
 \[
   \omega_r = 2\pi f_{\mathrm{ref}},\quad
   \omega_{\min}=2\pi f_{\min},\quad
@@ -166,8 +164,8 @@ The weights $Y_{p,m}$ and $Y_{s,m}$ solve
 \[
   (G^T G)\,Y = G^T d,
 \]
-implemented with the original finite-precision least-squares inverse and
-pivoting (vectorized in Python over unique $Q$ values).  At the reference
+implemented with a finite-precision least-squares inverse and pivoting
+(vectorized in Python over unique $Q$ values).  At the reference
 frequency, define
 \[
   \theta_1 = 1-\sum_{m=0}^{N-1}\frac{Y_m}
@@ -225,8 +223,7 @@ is rotated back:
   T_{\mathrm{loc},i2}=T_{\mathrm{loc},2i}=0\ (i=0,1,2),\qquad
   \mathbf{T}_{\mathrm{new}} = D^T\,\mathbf{T}_{\mathrm{loc}}\,D.
 \]
-This mirrors the original \texttt{sv\_curv\_col\_vis\_iso\_free\_gpu} kernel
-and is applied by \texttt{vis\_iso\_free\_rotate\_kernel}.  The matrix $D$
+The rotation is applied by \texttt{vis\_iso\_free\_rotate\_kernel}.  The matrix $D$
 is prepared once in \texttt{cgfd3d/boundary.py} and stored in the flat
 \texttt{nx*ny*9} array \texttt{matD} indexed at the surface row $k=nk2$.
 Graves-Q uses the elastic free-surface treatment (no \texttt{matD} rotation).
@@ -237,8 +234,8 @@ Graves-Q uses the elastic free-surface treatment (no \texttt{matD} rotation).
 The GMB calibration is implemented in
 \texttt{cgfd3d/medium.py} (\texttt{\_apply\_gmb}, \texttt{\_gmb\_calibrate},
 \texttt{\_visco\_ls\_batch}).  It computes the relaxation weights and
-relaxed moduli in Python with the same FP32/double operation ordering as
-the original code; the per-step memory-variable update and stress correction
+relaxed moduli in Python with FP32/double operation ordering; the per-step
+memory-variable update and stress correction
 run in CUDA.  The medium components for a GMB model are
 \texttt{rho}, \texttt{lambda}, \texttt{mu}, \texttt{Qp}, \texttt{Qs}, and
 \texttt{Ylam1..YlamN}, \texttt{Ymu1..YmuN}; \texttt{wl} is stored as a
@@ -271,8 +268,8 @@ programmatic generation in benchmark cases (\texttt{benchmark/cases/b06}).
 \subsection{Validation summary}
 
 The b06 import-media case includes both GMB (two Maxwell mechanisms, 135
-compared components) and Graves (63 components) runs.  Against the original
-program, the maximum relative component error is $4.80\times10^{-7}$ for GMB
+compared components) and Graves (63 components) runs.  Relative to the saved reference
+outputs, the maximum relative component error is $4.80\times10^{-7}$ for GMB
 and $2.70\times10^{-7}$ for Graves, well below the $5\times10^{-5}$ target.
 All GMB relaxed moduli, relaxation weights, and memory-variable wavefields
 are finite; memory-variable components are included in the station and

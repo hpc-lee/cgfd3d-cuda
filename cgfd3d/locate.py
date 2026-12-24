@@ -288,8 +288,8 @@ def _coord2shift_sample(
                 lx = lx_axis[ii][None, None, :]
                 idx_cube = ii + jj * 2 + kk * 4
                 weight = (lx * ly) * lz
-                # The original GPU kernel contracts each weight*point
-                # accumulation as an FMA; emulate that single rounding.
+                # Contract each weight*point accumulation as an FMA to
+                # match the GPU kernel's single rounding.
                 x_pt = (
                     weight.to(torch.float64)
                     * points_x[idx_cube].to(torch.float64)
@@ -407,8 +407,8 @@ def coord_to_local_index(
     Returns ``(inside, i, j, k, di, dj, dk)`` where ``i/j/k`` are local-array
     indices (including the three ghost layers) of the nearest grid node and
     ``di/dj/dk`` are fractional offsets in ``(-0.5, 0.5]`` relative to that
-    node.  The search follows the original 4x4x4 tile traversal and convex
-    hexahedron test.  On a local block (``local_claim=True``) a nearest-node
+    node.  The search uses a 4x4x4 tile traversal and convex hexahedron
+    test.  On a local block (``local_claim=True``) a nearest-node
     fallback handles points exactly on a block boundary node.
     """
     gi0 = int(getattr(grid, "gi0", 0))
@@ -531,8 +531,7 @@ def depth_to_axis_values(
 
     The top physical layer (``k = nk2``) is searched for the containing
     quadrilateral, and the surface elevation is interpolated from its four
-    corners.  Returns ``1e10`` when the horizontal point is outside the grid,
-    matching the original convention.
+    corners.  Returns ``1e10`` when the horizontal point is outside the grid.
     """
     sx_f = f32(sx)
     sy_f = f32(sy)
@@ -611,8 +610,8 @@ def resolve_stations(
 
     Station records carry ``name``, ``x``, ``y``, ``z``, ``is_coord`` (1 for
     physical coordinates, 0 for global grid indices), and an optional
-    ``is_depth`` flag.  Physical points use the original nearest-node cell
-    search; negative fractional offsets are shifted to the containing cell's
+    ``is_depth`` flag.  Physical points use the nearest-node cell search;
+    negative fractional offsets are shifted to the containing cell's
     lower-left node.  Index points are expanded by the three ghost layers.
     """
     del global_shape
@@ -640,8 +639,7 @@ def resolve_stations(
                 gnk2 = float(gk0 + grid.nk - 1)
                 rz = _f32_t(f32(gnk2 - float(rz)))
             # Extract the integer part and fraction in physical index
-            # space before adding the ghost offset, matching the original
-            # FP32 station kernel.
+            # space before adding the ghost offset, using FP32 arithmetic.
             ix_p = int(float(rx))
             iy_p = int(float(ry))
             iz_p = int(float(rz))

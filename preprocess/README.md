@@ -16,7 +16,7 @@ in the JSON configuration (the example uses `output/` at the repository root).
 - `config.json`: example 21 x 17 x 15 Cartesian-grid elastic-isotropic model
   with CFSPML absorbing boundaries, a free top surface, an analytic moment
   source, a layered basin medium, two receiver lines and a volume snapshot.
-- `prep_grid/`: Python translations of the original grid-interface workflow:
+- `prep_grid/`: Python tools for the grid-interface workflow:
   - `gen_single_lay.py`: single-layer curvilinear grid with a random
     band-limited free surface (`random_topo_single.gdlay`), writing
     `coord_px0_py0_pz0.nc` and `grid_single_lay.png`.
@@ -27,7 +27,7 @@ in the JSON configuration (the example uses `output/` at the repository root).
     interpolation, coordinate NetCDF writer and slice plotting.
   - `smooth2.py`: running-mean interface smoothing helper.
 - `prep_medium/`: medium-file preparation for every supported layered medium
-  type, following the original 3-D MATLAB preparation workflow:
+  type, following the 3-D MATLAB preparation workflow:
   - `media_io.py`: C-compatible `.md3lay` and `.md3grd` export/import.
   - `model_common.py`: basin geometry, property assembly and layered grid
     row construction.
@@ -42,7 +42,7 @@ in the JSON configuration (the example uses `output/` at the repository root).
     `gen_aciso_import.py`, `gen_eliso_import.py`, `gen_elvti_import.py`,
     `gen_elaniso_import.py`, `gen_visco_gmb_import.py`,
     `gen_visco_graves_import.py`, plus shared `import_models.py`.
-  - All legacy media type names in `cgfd3d.io.media` are supported:
+  - All media type names in `cgfd3d.io.media` are supported:
     `one_component`, `acoustic_isotropic`, `elastic_isotropic`,
     `elastic_vti_prem`, `elastic_vti_thomsen`, `elastic_vti_cij`,
     `elastic_tti_thomsen`, `elastic_tti_bond`, `elastic_aniso_cij`.
@@ -50,7 +50,7 @@ in the JSON configuration (the example uses `output/` at the repository root).
   - `gen_src_stfname.py`: analytic wavelet source JSON (`preprocess/source.json`)
     with 3-D `y` coordinates and force/moment mechanisms.
   - `gen_src_stfvalue.py`: discrete source-time-function sample source JSON.
-  - `source_io.py`, `src_export.py`: JSON writer and original `.src` exporter.
+  - `source_io.py`, `src_export.py`: JSON writer and `.src` exporter.
   - `wavelets.py`: Ricker, Gaussian and derivative wavelets.
 - `prep_station/gen_station.py`: generates `preprocess/station.json`.
 - `prepare_physical_coordinates.py`: converts 3-D depth points (`x y z flag`,
@@ -78,7 +78,7 @@ The solver writes its files to `output/` and `post/plot_example.py` writes
 `post/example_figure.png` from the final `Vx` snapshot.
 
 Generate example curvilinear grids (optional; the default resolution matches
-the original 126 x 106 interface mesh):
+the standard 126 x 106 interface mesh):
 
 ```bash
 python3 preprocess/prep_grid/gen_single_lay.py
@@ -149,7 +149,7 @@ Then configure `"medium": {"type": "viscoelastic_iso", "input": "import",
 Edit the parameters at the top of `prep_source/gen_src_stfname.py` or
 `prep_source/gen_src_stfvalue.py` and run them; both default to writing under
 `preprocess/`.  `--output` selects another path and `--src-output` also emits
-the original ASCII `.src` layout used by the legacy program.
+the ASCII `.src` layout used by benchmark reference runs.
 
 `prep_station/gen_station.py` writes a line of stations at the script-defined
 coordinates; `--output` selects another path.

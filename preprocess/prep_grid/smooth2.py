@@ -1,4 +1,4 @@
-"""Running-mean smoothing matching the original MATLAB ``smooth2.m`` helper."""
+"""Running-mean smoothing helper following the MATLAB ``smooth2.m`` script."""
 
 from __future__ import annotations
 

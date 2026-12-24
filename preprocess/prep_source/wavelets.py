@@ -1,7 +1,7 @@
 """Source-time function wavelets used by the source preparation scripts.
 
-The analytic formulas follow the original MATLAB helper scripts; the solver
-evaluates the corresponding wavelets directly in float32.  These functions
+The analytic formulas follow the MATLAB source-preparation scripts; the
+solver evaluates the corresponding wavelets directly in float32.  These functions
 accept scalars or NumPy arrays and return ``float64`` values.
 """
 

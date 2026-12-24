@@ -1,7 +1,8 @@
 """GDLay interface file I/O, grid interpolation, and plotting helpers.
 
-Python translation of the original ``gdlay_export.m`` / ``gdlay_import.m``
-workflow.  Interfaces are ordered from the deepest interface (index 0) to the
+GDLay interfaces are read, written, and interpolated following the
+``gdlay_export.m`` / ``gdlay_import.m`` file layout.  Interfaces are ordered
+from the deepest interface (index 0) to the
 free surface (last index); each interface array has shape ``(ny, nx)``.
 """
 
@@ -25,7 +26,7 @@ def random_topography(nx: int, ny: int, filter_width: float = 10.0,
                       scale: float = 1.0e3, seed: int = 0) -> np.ndarray:
     """Band-limited random free surface with shape ``(ny, nx)``.
 
-    Uses the same Gaussian spectral filter as the original MATLAB scripts.
+    Uses the Gaussian spectral filter of the MATLAB grid scripts.
     A fixed default seed keeps generated benchmark grids reproducible.
     """
     rng = np.random.default_rng(int(seed))

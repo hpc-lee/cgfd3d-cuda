@@ -1,8 +1,8 @@
 """Build constant 3-D medium components for ``medium.input == "import"``.
 
 The helper functions return ``(components, names)`` dictionaries matching the
-NetCDF layout written to ``media_px0_py0_pz0.nc`` and read by both the Python
-solver and the original 3-D program.
+NetCDF layout written to ``media_px0_py0_pz0.nc`` and read by the Python
+solver.
 """
 
 from __future__ import annotations

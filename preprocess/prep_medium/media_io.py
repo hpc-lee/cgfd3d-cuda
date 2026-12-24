@@ -1,6 +1,6 @@
 """Read/write C-compatible 3-D layered (``.md3lay``) and grid (``.md3grd``) models.
 
-The ASCII token layout matches the original 3-D readers/writers:
+The ASCII token layout is:
 
 - ``.md3lay``: ``media_type``, ``NI``, ``NX NY X0 Y0 DX DY``, then for every
   interface and every ``(j, i)`` sample a row of

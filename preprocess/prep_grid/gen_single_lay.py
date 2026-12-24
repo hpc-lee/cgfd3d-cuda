@@ -1,7 +1,8 @@
 """Generate a single-layer curvilinear grid from a random free surface.
 
-Python translation of the original 3-D MATLAB ``gen_single_lay.m``.  The script
-writes ``random_topo_single.gdlay``, interpolates the full grid and writes
+Generates a single-layer curvilinear grid following the 3-D MATLAB script
+``gen_single_lay.m``.  The script writes ``random_topo_single.gdlay``,
+interpolates the full grid and writes
 ``coord_px0_py0_pz0.nc`` plus a plot ``grid_single_lay.png``.
 """
 

@@ -149,8 +149,8 @@ def gather_slice(parfnm: str, output_dir: str, nlayer: int, varnm: str,
 
     ``axis`` is ``"x"``, ``"y"`` or ``"z"`` and ``index`` is the 0-based
     global grid index along that axis.  Returns ``(v, c1, c2, t)`` where
-    ``c1, c2`` are the in-plane physical coordinates matching the original
-    plotting convention: x-slice -> (y, z), y-slice -> (x, z), z-slice ->
+    ``c1, c2`` are the in-plane physical coordinates using the plotting
+    convention: x-slice -> (y, z), y-slice -> (x, z), z-slice ->
     (x, y).
     """
     cfg = load_config(parfnm)

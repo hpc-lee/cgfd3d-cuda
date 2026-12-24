@@ -1,6 +1,6 @@
 """Finite-difference operator tables and Runge-Kutta coefficients (3D).
 
-The tables reproduce the MacCormack DRP scheme used by the original solver:
+The tables implement the MacCormack DRP scheme:
 eight forward/backward direction pairs, four RK stages, four z-boundary
 operator layers, one stencil per spatial dimension.  Index arrays hold the
 point offsets relative to the current point; shift arrays convert those

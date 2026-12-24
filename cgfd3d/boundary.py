@@ -3,8 +3,7 @@
 Six faces are handled independently: x_left/x_right, y_front/y_back and
 z_bottom/z_top.  The CFSPML profiles (A, B, D), CFSPML/ABLEXP geometry
 lengths, ABLEXP masks and free-surface conversion matrices are one-time
-setup data computed with the same FP32 arithmetic order as the original
-solver (``bdry_t.cu``, ``gd_t.cu`` and the free-surface helpers).
+setup data computed in FP32 arithmetic order.
 
 Free surface: only the top (``z_top``) face is supported.  With a free top,
 the traction-image (timg) treatment uses no extra mask; the velocity
@@ -57,7 +56,7 @@ def _slice64(arr, k1, k2, j1, j2, i1, i2):
 
 
 def _geom_len_sum(xs, ys, zs, ni1, ni2, nj1, nj2, nk1, nk2, idim):
-    """Sum Euclidean segment lengths in the exact original loop order."""
+    """Sum Euclidean segment lengths sequentially over the boundary nodes."""
     if ni2 < ni1 or nj2 < nj1 or nk2 < nk1:
         return 0.0, 0
     dxs = _slice64(xs, nk1, nk2, nj1, nj2, ni1, ni2)

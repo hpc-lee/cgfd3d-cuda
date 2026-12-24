@@ -1,9 +1,8 @@
 """3D medium file parsers and NetCDF media helpers.
 
-This module reads the original 3D layered/grid medium text formats
-(``.md3lay`` and ``.md3grd``), defines the component naming used by the
-original 3D program, and reads/writes the ``media_px*_py*_pz*.nc`` files
-used by the ``import`` medium method.
+This module reads 3D layered/grid medium text formats (``.md3lay`` and
+``.md3grd``), defines media component names, and reads/writes the
+``media_px*_py*_pz*.nc`` files used by the ``import`` medium method.
 """
 
 from __future__ import annotations
@@ -79,7 +78,7 @@ ANISO_COMPONENT_NAMES = [
 
 def medium_component_names(kind: int, visco_kind: int = 0,
                            nmaxwell: int = 0) -> List[str]:
-    """Return medium component variable names in original export order."""
+    """Return medium component variable names in export order."""
     kind = int(kind)
     if kind == 1:
         return ["rho", "kappa"]
@@ -134,8 +133,8 @@ def _parse_float_token(tok: str, path: str, what: str) -> float:
 def _iter_grid_tokens(path: str):
     """Whitespace tokenizer for .md3grd files (no comment skipping).
 
-    The original ``read_grid_file`` uses ``fscanf("%s")`` on the raw file, so
-    comment lines are not skipped there (unlike the layer reader).
+    Grid files are tokenized on raw whitespace without skipping comment
+    lines, unlike the layer reader.
     """
     with open(path, "r", encoding="utf-8") as f:
         for line in f:
@@ -162,7 +161,7 @@ def read_grid_media_file(
     """Read and range-select a regular-grid ``.md3grd`` table.
 
     The selected window is ``[xmin_req, xmax_req] x [ymin_req, ymax_req]``
-    and reproduces the original FP32 range arithmetic in ``read_grid_file``.
+    and uses FP32 range arithmetic.
     ``fields`` contains ``elevation`` and all media properties as tensors of
     shape ``(NI, NY, NX)`` (interface/layer row, y, x).
     """
@@ -444,7 +443,7 @@ def write_media_file(directory: str, components: Dict[str, torch.Tensor],
                      ni: int, nj: int, nk: int, px: int = 0, py: int = 0,
                      pz: int = 0, global_start=(0, 0, 0),
                      names: List[str] | None = None) -> str:
-    """Write a medium block in the original ``media_*.nc`` layout."""
+    """Write a medium block in the ``media_*.nc`` layout."""
     if not directory:
         raise ValueError("media output directory is empty")
     os.makedirs(directory, exist_ok=True)

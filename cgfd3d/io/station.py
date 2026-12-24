@@ -155,8 +155,8 @@ def station_stencil_indices(grid, station) -> Dict[str, Any]:
     """Return the eight trilinear interpolation stencil indices of a station.
 
     ``station`` is one entry from :func:`cgfd3d.locate.resolve_stations`.
-    Indices are local array offsets with the three ghost layers, in the same
-    order as the original ``iorecv_one_t.indx1d`` array.
+    Indices are local array offsets with the three ghost layers, in the
+    receiver-line index order.
     """
     i = int(station["i"]) - int(grid.gi0)
     j = int(station["j"]) - int(grid.gj0)
@@ -381,8 +381,8 @@ def _scan_axis(start: int, count: int, increment: int,
 def localize_snapshots(grid, snapshots) -> List[Dict[str, Any]]:
     """Intersect configured snapshot boxes with this grid block's nodes.
 
-    Mirrors the original snapshot scan order (z, then y, then x) and returns
-    only snapshots having at least one point in this block.  Local array
+    Uses snapshot scan order (z, then y, then x) and returns only snapshots
+    having at least one point in this block.  Local array
     indices include the three ghost layers; ``i1_to_glob`` etc. give the
     starting point inside the full configured snapshot.
     """

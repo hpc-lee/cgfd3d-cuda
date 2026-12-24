@@ -9,8 +9,8 @@ import torch
 F32 = torch.float32
 NGHOST = 3
 
-# Default sampling used by the original 3-D MATLAB example models: the mesh
-# includes three ghost columns/rows around the physical simulation domain.
+# Default sampling used by the 3-D example models: the mesh includes
+# three ghost columns/rows around the physical simulation domain.
 DEFAULT_NX = 126
 DEFAULT_NY = 106
 DEFAULT_X0 = -300.0
@@ -38,10 +38,10 @@ def basin_elevations(x2d: torch.Tensor, y2d: torch.Tensor,
                      depth_bottom: float = 10000.0) -> List[torch.Tensor]:
     """Build the four basin-model interface elevations (shallow -> deep).
 
-    The geometry follows the original 3-D MATLAB basin model: a flat free
-    surface, a circular basin bottom centred near column 50 / row 53, a
-    sinusoidal third interface, and a flat bottom.  When a custom mesh is too
-    small for the original centre indices, the nearest valid sample is used.
+    The geometry follows the 3-D MATLAB basin model: a flat free surface,
+    a circular basin bottom centred near column 50 / row 53, a sinusoidal
+    third interface, and a flat bottom.  When a custom mesh is too small for
+    the nominal centre indices, the nearest valid sample is used.
     """
     ny, nx = x2d.shape
     ix = min(49, nx - 1)

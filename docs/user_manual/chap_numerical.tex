@@ -55,8 +55,8 @@ with stress-rate relations:
         \end{align*}
   \item \texttt{elastic\_aniso}: the full 21-component stiffness tensor is
         used, $\dot{\boldsymbol{T}} = \mathbf{C} :
-        \dot{\boldsymbol{\epsilon}}$, evaluated as in the original
-        \texttt{sv\_curv\_col\_el\_aniso\_gpu.cu} operator, for which each
+        \dot{\boldsymbol{\epsilon}}$, evaluated by the anisotropic stress
+        operator, for which each
         stress component is a linear combination of the six strain-rate
         components formed from $\partial_x,\partial_y,\partial_z$ of
         $(V_x,V_y,V_z)$;
@@ -75,9 +75,8 @@ with stress-rate relations:
 \end{itemize}
 In the implementation the inverse density $s=1/\rho$ is stored in the
 \texttt{rho} component after medium preparation (\texttt{rho\_to\_slow()});
-the solver kernel uses $s$ directly.  The original 3D reference equations
-and coefficients from \texttt{gpu-CGFD3D-elastic} are preserved, including
-the operation ordering of the metric contractions and stress updates.
+the solver kernel uses $s$ directly.  The metric contractions and stress
+updates preserve FP32 operation ordering.
 
 \section{Finite-difference operators}
 
@@ -214,8 +213,8 @@ The wave speed by medium type is:
 \end{itemize}
 
 If \texttt{time.dt} is omitted, the solver chooses \texttt{dt} from the
-first three significant digits of $dt_{\max}$ (the original \texttt{\%4.3e}
-rounding with the fourth digit forced to zero) and derives the number of
+first three significant digits of $dt_{\max}$ (the \texttt{\%4.3e} rounding
+rule with the fourth digit forced to zero) and derives the number of
 steps from \texttt{time.duration}; \texttt{check\_stability} must be true in
 this mode and \texttt{time.steps} must not be specified.  If
 \texttt{time.dt} is positive, it must not exceed $dt_{\max}$ when

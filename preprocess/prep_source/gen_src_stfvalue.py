@@ -1,8 +1,9 @@
 """Generate a 3-D source JSON file with discrete source-time-function samples.
 
-Python translation of the original 3-D MATLAB ``gen_src_stfvalue.m``.  Samples
-for each source are evaluated from the selected wavelet and written into the
-``stf``/``samples`` arrays of the JSON format read by ``cgfd3d.io.source``.
+Generates a source JSON file following the 3-D MATLAB script
+``gen_src_stfvalue.m``.  Samples for each source are evaluated from the
+selected wavelet and written into the ``stf``/``samples`` arrays of the JSON
+format read by ``cgfd3d.io.source``.
 """
 
 from __future__ import annotations
@@ -87,7 +88,7 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--src-output", default="",
-        help="optional original-format .src output path",
+        help="optional ASCII .src output path",
     )
     args = parser.parse_args(argv)
     data = build_source()

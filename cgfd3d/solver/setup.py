@@ -47,7 +47,7 @@ def _gather_blocks(parallel, tensors):
 
 
 def _mirror_medium_physical(arr: torch.Tensor, inputs) -> None:
-    """Apply the original mirror-copy symmetry on physical outer sides."""
+    """Apply mirror-copy symmetry on physical outer sides."""
     fdx = int(getattr(inputs, "fdx_nghosts", 3))
     fdy = int(getattr(inputs, "fdy_nghosts", 3))
     fdz = int(getattr(inputs, "fdz_nghosts", 3))

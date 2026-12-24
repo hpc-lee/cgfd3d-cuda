@@ -32,8 +32,8 @@ The 21 anisotropic stiffnesses are stored in Voigt order
 VTI uses the symmetry $c_{12}=c_{11}-2c_{66}$, $c_{22}=c_{11}$,
 $c_{23}=c_{13}$, $c_{44}=c_{55}$.
 
-The legacy \texttt{tti} equivalent-medium averaging method is rejected with
-an explicit error.  TTI physics is represented through
+The \texttt{tti} equivalent-medium averaging method is not supported and is
+rejected with an explicit error.  TTI physics is represented through
 \texttt{elastic\_aniso}: TTI property formats (Thomsen or Bond parameter sets
 with dip and azimuth) are converted to a rotated 21-component stiffness
 tensor during medium preparation.  Viscoelastic attenuation is described
@@ -87,8 +87,8 @@ three ghost layers using mirror symmetry on physical outer sides.  For
 \texttt{viscoelastic\_iso} with GMB, the import file must contain
 \texttt{rho}, \texttt{lambda}, \texttt{mu}, \texttt{Qp}, \texttt{Qs}, and
 \texttt{Ylam1..YlamN}, \texttt{Ymu1..YmuN} (the preprocessing generator writes
-this exact set); GMB calibration is applied during setup as in the original
-program, so the effective relaxed moduli are recomputed from the supplied
+this exact set); GMB calibration is applied during setup, so the effective
+relaxed moduli are recomputed from the supplied
 $\lambda,\mu,Q_p,Q_s$ and the grid relaxation frequencies.  For Graves-Q the
 file contains \texttt{rho}, \texttt{lambda}, \texttt{mu}, \texttt{Qs}.
 
@@ -208,8 +208,7 @@ Tokens:
         property column.  Adjacent layers share identical boundary
         elevation rows.
 \end{enumerate}
-For \texttt{.md3grd} files comment lines are not skipped (matching the
-original token scan).
+For \texttt{.md3grd} files comment lines are not skipped.
 
 Property columns by media type:
 \begin{itemize}
@@ -236,7 +235,7 @@ Property columns by media type:
 
 For \texttt{elastic\_isotropic}: $\mu=\rho V_s^2$,
 $\lambda=\rho V_p^2-2\mu$.  For \texttt{acoustic\_isotropic}:
-$\kappa=\rho V_p^2$.  VTI conversions implement the original 3D formulas:
+$\kappa=\rho V_p^2$.  VTI conversions use the following formulas:
 \begin{itemize}
   \item PREM: $c_{11}=\rho v_{ph}^2$, $c_{33}=\rho v_{pv}^2$,
         $c_{66}=\rho v_{sh}^2$, $c_{55}=\rho v_{sv}^2$,
@@ -253,8 +252,8 @@ relations, then rotated by the Bond transform using the local dip and
 azimuth (degrees).  For TTI-Bond formats the local VTI stiffness is formed
 from \texttt{c11,c33,c55,c66,c13} and rotated the same way.  The bond
 transform evaluates a $6\times6$ Bond rotation matrix from the dip and
-azimuth direction cosines and computes $C' = R\,C\,R^{T}$ in FP32 with the
-original operation ordering.  \texttt{elastic\_aniso\_cij} uses the supplied
+azimuth direction cosines and computes $C' = R\,C\,R^{T}$ in FP32 with
+fixed operation ordering.  \texttt{elastic\_aniso\_cij} uses the supplied
 21 components directly without rotation.
 
 Interface membership uses FP32 machine-precision elevation comparisons,

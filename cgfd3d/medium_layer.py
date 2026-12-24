@@ -3,7 +3,7 @@
 The ``.md3lay`` reader has already loaded the uniform interface mesh and the
 base/gradient/power property curves.  This module evaluates the analytical
 layer profiles (``loc``) and the submesh cell averaging (``har``/``ari``)
-with the original FP32/double operation ordering.
+with FP32/double operation ordering.
 """
 
 from __future__ import annotations
@@ -117,8 +117,7 @@ def _eval_layer_points(x: torch.Tensor, y: torch.Tensor, z: torch.Tensor,
                     "please check the input md3lay file!"
                 )
 
-        # Original isEqual() calls unqualified abs() on a float difference,
-        # which truncates to int; averaging therefore triggers for |dz| < 1.0.
+        # Near-interface averaging triggers for |dz| < 1.0 model length unit.
         close_m = (e_m - zq).abs() < 1.0
         avg0 = below & (dz.abs() < 1.0)
         if bool(avg0.any()):

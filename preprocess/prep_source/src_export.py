@@ -1,7 +1,6 @@
-"""Exporter translating the source dictionary to the original ``.src`` text.
+"""Exporter translating the source dictionary to ``.src`` ASCII text.
 
-This module is a small wrapper around :mod:`source_io` so the original
-``src_export`` workflow has a matching entry point in Python.
+This module is a small wrapper around :mod:`source_io`.
 """
 
 from __future__ import annotations

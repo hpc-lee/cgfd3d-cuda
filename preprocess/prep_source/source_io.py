@@ -1,8 +1,8 @@
-"""JSON source writer and original ``.src`` exporter for 3-D sources.
+"""JSON source writer and ``.src`` ASCII exporter for 3-D sources.
 
 The JSON schema is the one read by :mod:`cgfd3d.io.source`; positions include
 the 3-D ``y`` coordinate.  :func:`json_to_src_text` converts the same source
-definition into the original ASCII ``.src`` layout for reference runs.
+definition into the ASCII ``.src`` layout used by benchmark reference runs.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 from typing import Any, Dict, Iterable, List
 
 FORCE_KEYS = ("x", "y", "z")
-# The original 3-D reader expects mxx, myy, mzz, myz, mxz, mxy.
+# The .src moment ordering is mxx, myy, mzz, myz, mxz, mxy.
 MOMENT_SRC_KEYS = ("xx", "yy", "zz", "yz", "xz", "xy")
 
 
@@ -62,7 +62,7 @@ def _sample_values(source: Dict[str, Any], mechanism: str,
 
 
 def json_to_src_text(raw: Dict[str, Any]) -> str:
-    """Convert a source JSON dictionary to original ``.src`` ASCII text."""
+    """Convert a source JSON dictionary to ``.src`` ASCII text."""
     event = str(raw["event"])
     mechanism = str(raw["mechanism"])
     if mechanism not in ("force", "moment", "both"):

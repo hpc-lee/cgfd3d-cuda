@@ -4,7 +4,7 @@ The regular-grid reader (``cgfd3d.io.media.read_grid_media_file``) has
 already selected the interface mesh covering the local calculation grid.
 This module performs the pointwise bilinear interpolation (``loc``) and the
 boundary-cell submesh arithmetic/harmonic averaging (``har``/``ari``) with
-the same FP32 operation ordering as the original 3D program.
+FP32 operation ordering.
 """
 
 from __future__ import annotations

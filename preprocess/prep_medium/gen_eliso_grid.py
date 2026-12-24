@@ -1,7 +1,8 @@
 """Generate an elastic-isotropic layered grid medium (``.md3grd``).
 
-Python translation of the original 3-D MATLAB ``gen_eliso_grid.m``.  Running the
-script writes ``topolay_el_iso.md3grd`` next to it.
+Generates the elastic-isotropic layered grid model from the 3-D MATLAB
+script ``gen_eliso_grid.m``.  Running the script writes
+``topolay_el_iso.md3grd`` next to it.
 """
 
 from __future__ import annotations

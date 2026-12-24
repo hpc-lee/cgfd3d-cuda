@@ -143,7 +143,7 @@ def cal_wavelet(t: float, name: str, coefs) -> float:
 
 def lag_interp_piecewise_1d(t_arr, z_arr, order: int, t_start: float,
                             dt: float, ti: float) -> float:
-    """Piecewise Lagrange interpolation matching the original formulation."""
+    """Piecewise Lagrange interpolation of discrete source-time samples."""
     n = len(z_arr)
     t_start = _t32(t_start)
     dt = _t32(dt)
@@ -362,9 +362,9 @@ def build_local_source_data(grid, global_shape, locs, src_cfg, t0: float,
                             npoint_half_ext: int = 3) -> SourceData:
     """Build 3D source injection arrays for one local MPI block.
 
-    The footprint is the ``(2*npoint_half_ext+1)^3`` Gaussian stencil of the
-    original 3D solver; every footprint point is injected once by the process
-    owning that grid node.
+    The footprint is the ``(2*npoint_half_ext+1)^3`` cubic Gaussian stencil;
+    every footprint point is injected once by the process owning that grid
+    node.
     """
     len_ext = 2 * npoint_half_ext + 1
     max_ext = len_ext * len_ext * len_ext

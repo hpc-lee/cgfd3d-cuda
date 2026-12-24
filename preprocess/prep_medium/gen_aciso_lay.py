@@ -23,8 +23,8 @@ def build_model(nx: int = DEFAULT_NX, ny: int = DEFAULT_NY,
                 x0: float = DEFAULT_X0, y0: float = DEFAULT_Y0,
                 dx: float = DEFAULT_DX, dy: float = DEFAULT_DY) -> dict:
     x2d, y2d, x1d, y1d = xy_grid(nx, ny, x0, y0, dx, dy)
-    # The original acoustic example places the free surface at +1 km and
-    # uses the same basin/topography interfaces below it.
+    # The acoustic model places the free surface at +1 km and uses the
+    # same basin/topography interfaces below it.
     elevs = basin_elevations(x2d, y2d, x1d, y1d, dx)
     elevs[0] = torch.full_like(elevs[0], 1000.0)
     vp = [1500.0, 3000.0, 5000.0, 8000.0]

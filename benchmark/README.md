@@ -2,7 +2,7 @@
 
 `benchmark/` contains small verification cases (`b01`-`b06`) and the large
 performance case (`large`), together with the reference outputs produced by
-the original `gpu-CGFD3D-elastic` program.
+the reference solver gpu-CGFD3D-elastic.
 
 ## Layout
 
@@ -15,11 +15,11 @@ the original `gpu-CGFD3D-elastic` program.
   `preprocess/prep_medium/gen_*_import.py` helpers.
 - `run_cases.py`: prepares inputs, runs `cgfd3d`, compares against the saved
   reference outputs, and runs the large timing case.
-- `common.py`: original-config translation, reference generation, output
+- `common.py`: reference-config translation, reference generation, output
   comparison, and the monitored run helper.
 - `mpi_consistency.py`: runs b01 with 4 MPI ranks (`process_grid [2,2,1]`)
   and checks all NetCDF outputs bitwise against the serial run.
-- `output/reference/`: saved original reference outputs.
+- `output/reference/`: saved reference outputs.
 - `output/reports/`: JSON comparison and performance reports.
 - `output/run/`: temporary run outputs (ignored by git).
 
@@ -27,12 +27,12 @@ the original `gpu-CGFD3D-elastic` program.
 
 | Case | Grid / medium / physics | Reference |
 |---|---|---|
-| `b01` | 12x10x9 Cartesian, CFSPML + free top, `elastic_iso` code medium, analytic moment source | original `cgfd3d_orig/main` |
-| `b02` | same grid, ABLEXP + free top | original `cgfd3d_orig/main` |
-| `b03` | 12x10x9 imported curvilinear grid (3 layers), CFSPML + free top | original `cgfd3d_orig/main` |
-| `b04` | force + moment source with discrete STF samples | linear superposition of original force-only and moment-only runs |
-| `b05` | 12x10x9 grid over the layered basin model, `loc` / `har` / `ari` variants | original `cgfd3d_orig/main` |
-| `b06` | 10x9x8 grid, import media: acoustic, VTI, rotated anisotropic TTI, viscoelastic GMB, viscoelastic Graves-Q | original (`cgfd3d_orig/main`; Graves uses `cgfd3d_graves_ref/main`) |
+| `b01` | 12x10x9 Cartesian, CFSPML + free top, `elastic_iso` code medium, analytic moment source | the reference solver gpu-CGFD3D-elastic |
+| `b02` | same grid, ABLEXP + free top | the reference solver gpu-CGFD3D-elastic |
+| `b03` | 12x10x9 imported curvilinear grid (3 layers), CFSPML + free top | the reference solver gpu-CGFD3D-elastic |
+| `b04` | force + moment source with discrete STF samples | linear superposition of reference force-only and moment-only runs |
+| `b05` | 12x10x9 grid over the layered basin model, `loc` / `har` / `ari` variants | the reference solver gpu-CGFD3D-elastic |
+| `b06` | 10x9x8 grid, import media: acoustic, VTI, rotated anisotropic TTI, viscoelastic GMB, viscoelastic Graves-Q | the reference solver gpu-CGFD3D-elastic (Graves build for the Graves variant) |
 | `large` | 300x200x200 Cartesian, 20-layer CFSPML + free top, `elastic_iso` code, 100 steps, dt=0.025 | performance measurement only; output not saved |
 
 All small cases use `dt=0.001`, 20 steps, a 3-component Ricker analytic source
@@ -58,8 +58,8 @@ outputs against the saved references and write
 `benchmark/output/reports/<case>_<variant>.json`.  A failing comparison
 returns exit status 1.
 
-To regenerate the references, run the original solver through the same
-translation layer:
+To regenerate the references, run the reference solver gpu-CGFD3D-elastic
+through the same translation layer:
 
 ```bash
 CGFD3D_ORIG_BIN=/path/to/cgfd3d_orig/main \
@@ -71,42 +71,44 @@ python3 benchmark/run_cases.py --all --generate-reference --gpu 1
 For the larger case, `--orig-bin` (or `CGFD3D_ORIG_BIN`) is required unless
 `--no-original` is passed.
 
-The original binaries were built from the read-only algorithm reference
-`gpu-CGFD3D-elastic` at commit `ed6b418`.  `cgfd3d_graves_ref/main` carries
-the fixes needed to activate the Graves-Q update and surface handling in the
-legacy build.
+The reference solver gpu-CGFD3D-elastic was built from the read-only
+`gpu-CGFD3D-elastic` source at commit `ed6b418`.  The Graves reference
+binary carries the fixes needed to activate the Graves-Q update and surface
+handling.
 
 ## Reference mapping notes
 
-- Grid axis order in our config is `[nx, ny, nz]`; the original config uses
-  `number_of_total_grid_points_x/y/z`.  Our snapshot `time_start = t` maps to
-  the original `time_index_start = t + 1`; original snapshot files are named
-  `<name>_px0_py0_pz0.nc` and our files are `<name>.nc`.
-- Stations/lines: original writes per-station/per-line SAC files; we write
-  NetCDF with `station`/`record` axes including `y`.  The comparison skips
-  the original SAC sample at `t=0` and compares the post-step samples.
-- **b04 force+moment**: the legacy source reader activates force and moment
-  with an `else if` chain, so `cmp_fi_mij == 3` only activates the force
-  source (`force_actived=1, moment_actived=0`).  Because the elastic solver is
-  linear, the b04 reference is the sum of two independent original runs:
-  force-only and moment-only with the same discrete STF.  Snapshots, station
+- Grid axis order in our config is `[nx, ny, nz]`; the reference solver
+  config uses `number_of_total_grid_points_x/y/z`.  Our snapshot
+  `time_start = t` maps to the reference `time_index_start = t + 1`;
+  reference snapshot files are named `<name>_px0_py0_pz0.nc` and our files
+  are `<name>.nc`.
+- Stations/lines: the reference solver writes per-station/per-line SAC
+  files; we write NetCDF with `station`/`record` axes including `y`.  The
+  comparison skips the reference SAC sample at `t=0` and compares the
+  post-step samples.
+- **b04 force+moment**: the reference solver source reader activates force
+  and moment with an `else if` chain, so `cmp_fi_mij == 3` only activates the
+  force source (`force_actived=1, moment_actived=0`).  Because the elastic
+  solver is linear, the b04 reference is the sum of two independent reference
+  runs: force-only and moment-only with the same discrete STF.  Snapshots, station
   SAC traces and receiver-line SAC traces are summed; PGVAD is not included
   in the b04 reference.
-- **PGVAD**: our `PG_V_A_D` covers the configured steps.  The legacy program
-  runs `nt_total = steps + 1` time-loop iterations and therefore includes one
-  additional surface update in PGV/PGA/PGD.  PGVAD comparisons are saved
+- **PGVAD**: our `PG_V_A_D` covers the configured steps.  The reference
+  solver runs `nt_total = steps + 1` time-loop iterations and therefore
+  includes one additional surface update in PGV/PGA/PGD.  PGVAD comparisons are saved
   separately under `pgvad_components` in the reports and are not part of the
   pass threshold.
 - **b05 mixed interface cells**: the b05 grid uses non-aligned spacing
   `[137, 123, 73]` with an origin that crosses an interface, so `loc`,
   `har`, and `ari` produce distinct reference outputs and distinct solver
   results.
-- **Layer har/ari near-interface rule**: the legacy `isEqual()` in
-  `media_utility.cpp` calls unqualified `abs(a - b)` on a float difference,
+- **Layer har/ari near-interface rule**: the reference solver's `isEqual()`
+  in `media_utility.cpp` calls unqualified `abs(a - b)` on a float difference,
   which truncates to `int`; interface averaging therefore triggers whenever
   `|dz| < 1.0` model length unit rather than at `FLT_EPSILON`.  The Python
   layer evaluator uses the same condition so `layer` media `har`/`ari`
-  exports match the original bitwise, including interface subpoints.
+  exports match the reference bitwise, including interface subpoints.
 
 ## Verification results
 

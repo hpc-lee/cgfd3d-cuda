@@ -110,7 +110,7 @@ def allocate_device_buffers(inputs, md, params: Dict[str, Any],
     """Allocate all persistent GPU arrays as torch tensors."""
     if lowmem_fp16:
         raise NotImplementedError(
-            "cgfd3d low-memory FP16 mode is not part of phase 1 (FP32)"
+            "cgfd3d low-memory FP16 mode is not implemented (FP32 only)"
         )
     del wave_scales
     device = _select_device(inputs)

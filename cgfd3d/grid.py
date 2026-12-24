@@ -31,7 +31,7 @@ def _symmetry_sides(v: torch.Tensor, ni: int, nj: int, nk: int,
 
     ``physical`` is ``(x_low, x_high, y_front, y_back, z_bottom, z_top)``.
     Split MPI sides skip reflection so neighbor values are retained.  Sides
-    are processed in the same order as the original solver: x, y, then z.
+    are processed in x, y, then z order.
     """
     ni1 = nj1 = nk1 = offset
     ni2 = ni1 + ni - 1

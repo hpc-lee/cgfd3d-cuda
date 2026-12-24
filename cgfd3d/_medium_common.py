@@ -1,8 +1,12 @@
 """Shared vectorized CPU-PyTorch helpers for 3D medium construction.
 
-All array operations keep the original FP32 operation order.  Expressions
-mixed with double literals in the original C++ sources are evaluated in
-float64 and rounded to float32 where the original assigns to a ``float``.
+The helpers cover coordinate/layout extraction, FP32 arithmetic rounding,
+bilinear interpolation, layer-membership searches, Bond stiffness rotation,
+and elastic-parameter conversions shared by the medium modules.
+
+All array operations use FP32 operation ordering.  Expressions mixed with
+double literals are evaluated in float64 and rounded to float32 where the
+result is stored as a float value.
 """
 
 from __future__ import annotations
@@ -144,7 +148,7 @@ def pow_double_c(base: torch.Tensor, exp: torch.Tensor) -> torch.Tensor:
     """Evaluate double ``pow`` with libm semantics for float32 inputs.
 
     For moderate sizes (the typical medium preprocessing case) Python's
-    ``math.pow`` calls the same glibc double ``pow`` as the original binary.
+    ``math.pow`` calls glibc double ``pow`` for scalar powers.
     Larger tensors fall back to torch's vectorized float64 power.
     """
     if base.numel() == 0:
@@ -267,7 +271,7 @@ def bilinear_all(fields: torch.Tensor, meta) -> torch.Tensor:
     """Bilinear interpolation of all rows of ``fields (R, NY, NX)``.
 
     Returns shape ``(R, P)``.  Edge points (ix==NX-1 or iy==NY-1) take the
-    value at (iy, ix) without interpolation, matching the original.
+    value at (iy, ix) without interpolation.
     """
     v00 = fields[:, meta.iyc, meta.ixc]
     v10 = fields[:, meta.iyc, meta.ix1]

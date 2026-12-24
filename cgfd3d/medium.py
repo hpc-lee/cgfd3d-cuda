@@ -45,7 +45,7 @@ _NGHOSTS = 3
 
 
 class Medium:
-    """CPU torch medium container mirroring the original ``md_t`` layout."""
+    """CPU torch medium container with the ``md_t`` component layout."""
 
     def __init__(self, kind: int, ni: int, nj: int, nk: int,
                  nx: int, ny: int, nz: int,
@@ -472,8 +472,8 @@ def _gmb_calibrate(comps: Dict[str, torch.Tensor], nmaxwell: int,
     ys_pts = ys[inv_s]
     npts = qp1.numel()
 
-    # Relative frequency denominator terms: pow(wr/wl, 2) is evaluated by
-    # the original compiler in double (pow(float,int) promoted via libm).
+    # Relative frequency denominator terms: pow(wr/wl, 2) is evaluated in
+    # double precision (pow(float, int) promoted via libm).
     ratio_f = [f32_div(wr, float(wl_vals[i])) for i in range(n)]
     denom_d = [
         1.0 + float(ratio_f[i]) * float(ratio_f[i]) for i in range(n)
@@ -564,7 +564,7 @@ def _apply_gmb(md_components: Dict[str, torch.Tensor],
 # ---------------------------------------------------------------------------
 
 def _mirror_copy(arr: torch.Tensor, ni: int, nj: int, nk: int) -> None:
-    """Original mirror_symmetry sequential copy for all six sides."""
+    """Sequential mirror-copy symmetry fill for all six sides."""
     ni1 = nj1 = nk1 = _NGHOSTS
     ni2 = ni1 + ni - 1
     nj2 = nj1 + nj - 1
@@ -901,8 +901,7 @@ def build_medium(inputs, params: Dict[str, Any]) -> Medium:
             visco["nmaxwell"], shape,
         )
         if kind == 5 and visco["visco_kind"] == 2:
-            # The original main program invokes GMB calibration after
-            # md_import as well; reproduce that behavior.
+            # GMB calibration is applied after medium import as well.
             comps = _apply_gmb(
                 comps, visco["nmaxwell"], visco["refer_freq"],
                 visco["min_freq"], visco["max_freq"], shape,
@@ -1011,8 +1010,8 @@ def _estimate_dtmax(md: Medium, inputs, cfl: float) -> Dict[str, Any]:
     global_ni = int(getattr(inputs, "global_ni", ni))
     global_nj = int(getattr(inputs, "global_nj", nj))
     global_nk = int(getattr(inputs, "global_nk", nk))
-    # The original loop uses i < ni2, j < nj2, k < nk2 (global array
-    # indices), excluding the final physical node of each axis.  A local
+    # The loop uses i < ni2, j < nj2, k < nk2 (global array indices),
+    # excluding the final physical node of each axis.  A local
     # block on a process-grid split must include its own last interior node
     # so the union over ranks covers every global node except the domain's
     # last one.
