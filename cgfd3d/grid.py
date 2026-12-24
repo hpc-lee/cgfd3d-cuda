@@ -460,3 +460,334 @@ def export_metric(grid: Grid) -> Dict[str, torch.Tensor]:
         "zeta_y": export_metric_zeta_y(grid),
         "zeta_z": export_metric_zeta_z(grid),
     }
+
+
+# ---------------------------------------------------------------------------
+# Local MPI block preparation (padded coordinates and metric windows)
+# ---------------------------------------------------------------------------
+
+_LOCAL_PAD = 6
+
+
+def _padded_global_symmetry(arr: torch.Tensor, axis: int, gi0: int, gn: int,
+                            ni: int, pad: int) -> None:
+    """Apply geometric symmetry at global outer boundaries in a padded array.
+
+    ``axis`` is the tensor axis: 0=z, 1=y, 2=x for arrays shaped
+    ``(nz, ny, nx)``.
+    """
+    length = int(arr.shape[axis])
+    p0 = pad - gi0
+    if gi0 - pad < 0 and p0 < length:
+        idx = torch.arange(0, p0, dtype=torch.int64, device=arr.device)
+        mirror = 2 * p0 - idx
+        if int(mirror.max()) < length:
+            if axis == 2:
+                arr[:, :, 0:p0] = (
+                    2.0 * arr[:, :, p0:p0 + 1] - arr[:, :, mirror]
+                )
+            elif axis == 1:
+                arr[:, 0:p0, :] = (
+                    2.0 * arr[:, p0:p0 + 1, :] - arr[:, mirror, :]
+                )
+            else:
+                arr[0:p0, :, :] = (
+                    2.0 * arr[p0:p0 + 1, :, :] - arr[mirror, :, :]
+                )
+    p1 = pad + (gn - 1 - gi0)
+    if p1 + 1 < length and p1 >= 0:
+        idx = torch.arange(
+            p1 + 1, length, dtype=torch.int64, device=arr.device
+        )
+        mirror = 2 * p1 - idx
+        if int(mirror.min()) >= 0:
+            if axis == 2:
+                arr[:, :, p1 + 1:] = (
+                    2.0 * arr[:, :, p1:p1 + 1] - arr[:, :, mirror]
+                )
+            elif axis == 1:
+                arr[:, p1 + 1:, :] = (
+                    2.0 * arr[:, p1:p1 + 1, :] - arr[:, mirror, :]
+                )
+            else:
+                arr[p1 + 1:, :, :] = (
+                    2.0 * arr[p1:p1 + 1, :, :] - arr[mirror, :, :]
+                )
+
+
+def _local_padded_coords(grid_cfg, gi0: int, gj0: int, gk0: int,
+                         ni: int, nj: int, nk: int,
+                         physical, global_shape):
+    """Build local coordinates with a 6-cell halo for metric stencils."""
+    gn_i, gn_j, gn_k = (
+        int(global_shape[0]), int(global_shape[1]), int(global_shape[2])
+    )
+    pad = _LOCAL_PAD
+    nx_pad = ni + 2 * pad
+    ny_pad = nj + 2 * pad
+    nz_pad = nk + 2 * pad
+    if grid_cfg.type == "cartesian":
+        dx, dy, dz = grid_cfg.spacing
+        x0, y0, z0 = grid_cfg.origin
+        dx_t = torch.tensor(f32(dx), dtype=torch.float32)
+        dy_t = torch.tensor(f32(dy), dtype=torch.float32)
+        dz_t = torch.tensor(f32(dz), dtype=torch.float32)
+        x_start = torch.tensor(f32(x0), dtype=torch.float32) + (
+            torch.tensor(f32(float(-_NGHOSTS)), dtype=torch.float32) * dx_t
+        )
+        y_start = torch.tensor(f32(y0), dtype=torch.float32) + (
+            torch.tensor(f32(float(-_NGHOSTS)), dtype=torch.float32) * dy_t
+        )
+        z_start = torch.tensor(f32(z0), dtype=torch.float32) + (
+            torch.tensor(f32(float(-_NGHOSTS)), dtype=torch.float32) * dz_t
+        )
+        # Padded index p maps global array index gi0 - pad + 3 + p.
+        idx_i = (
+            torch.arange(nx_pad, dtype=torch.int64)
+            + int(gi0 - pad + _NGHOSTS)
+        ).to(torch.float32)
+        idx_j = (
+            torch.arange(ny_pad, dtype=torch.int64)
+            + int(gj0 - pad + _NGHOSTS)
+        ).to(torch.float32)
+        idx_k = (
+            torch.arange(nz_pad, dtype=torch.int64)
+            + int(gk0 - pad + _NGHOSTS)
+        ).to(torch.float32)
+        xs = x_start + idx_i * dx_t
+        ys = y_start + idx_j * dy_t
+        zs = z_start + idx_k * dz_t
+        x_pad = xs.view(1, 1, nx_pad).expand(
+            nz_pad, ny_pad, nx_pad
+        ).contiguous()
+        y_pad = ys.view(1, ny_pad, 1).expand(
+            nz_pad, ny_pad, nx_pad
+        ).contiguous()
+        z_pad = zs.view(nz_pad, 1, 1).expand(
+            nz_pad, ny_pad, nx_pad
+        ).contiguous()
+        return x_pad, y_pad, z_pad
+
+    from .io import netcdf as io_netcdf
+
+    x_pad = torch.zeros((nz_pad, ny_pad, nx_pad), dtype=torch.float32)
+    y_pad = torch.zeros_like(x_pad)
+    z_pad = torch.zeros_like(x_pad)
+    g_i0 = max(0, gi0 - pad)
+    g_i1 = min(gn_i, gi0 + ni + pad)
+    g_j0 = max(0, gj0 - pad)
+    g_j1 = min(gn_j, gj0 + nj + pad)
+    g_k0 = max(0, gk0 - pad)
+    g_k1 = min(gn_k, gk0 + nk + pad)
+    if g_i1 > g_i0 and g_j1 > g_j0 and g_k1 > g_k0:
+        x_reg, y_reg, z_reg = io_netcdf.read_coord_region(
+            grid_cfg.directory, g_i0, g_i1, g_j0, g_j1, g_k0, g_k1
+        )
+        if (x_reg.shape != (g_k1 - g_k0, g_j1 - g_j0, g_i1 - g_i0)
+                or y_reg.shape != x_reg.shape
+                or z_reg.shape != x_reg.shape):
+            raise ValueError(
+                "Imported coord file shape does not match global grid shape"
+            )
+        pi0 = g_i0 - (gi0 - pad)
+        pj0 = g_j0 - (gj0 - pad)
+        pk0 = g_k0 - (gk0 - pad)
+        sl = (
+            slice(pk0, pk0 + (g_k1 - g_k0)),
+            slice(pj0, pj0 + (g_j1 - g_j0)),
+            slice(pi0, pi0 + (g_i1 - g_i0)),
+        )
+        x_pad[sl] = x_reg
+        y_pad[sl] = y_reg
+        z_pad[sl] = z_reg
+    # The serial imported grid applies geometric symmetry only at global
+    # outer boundaries; split-side ghosts keep neighbor physical values.
+    _padded_global_symmetry(x_pad, 2, gi0, gn_i, ni, pad)
+    _padded_global_symmetry(x_pad, 1, gj0, gn_j, nj, pad)
+    _padded_global_symmetry(x_pad, 0, gk0, gn_k, nk, pad)
+    _padded_global_symmetry(y_pad, 2, gi0, gn_i, ni, pad)
+    _padded_global_symmetry(y_pad, 1, gj0, gn_j, nj, pad)
+    _padded_global_symmetry(y_pad, 0, gk0, gn_k, nk, pad)
+    _padded_global_symmetry(z_pad, 2, gi0, gn_i, ni, pad)
+    _padded_global_symmetry(z_pad, 1, gj0, gn_j, nj, pad)
+    _padded_global_symmetry(z_pad, 0, gk0, gn_k, nk, pad)
+    return x_pad, y_pad, z_pad
+
+
+def generate_local_grid(grid_cfg, gi0: int, gj0: int, gk0: int,
+                        ni: int, nj: int, nk: int, physical,
+                        global_shape):
+    """Generate a local grid block plus its temporary padded coordinates."""
+    x_pad, y_pad, z_pad = _local_padded_coords(
+        grid_cfg, gi0, gj0, gk0, ni, nj, nk, physical, global_shape
+    )
+    start = _LOCAL_PAD - _NGHOSTS
+    x = x_pad[
+        start:start + nk + 2 * _NGHOSTS,
+        start:start + nj + 2 * _NGHOSTS,
+        start:start + ni + 2 * _NGHOSTS,
+    ].clone().contiguous()
+    y = y_pad[
+        start:start + nk + 2 * _NGHOSTS,
+        start:start + nj + 2 * _NGHOSTS,
+        start:start + ni + 2 * _NGHOSTS,
+    ].clone().contiguous()
+    z = z_pad[
+        start:start + nk + 2 * _NGHOSTS,
+        start:start + nj + 2 * _NGHOSTS,
+        start:start + ni + 2 * _NGHOSTS,
+    ].clone().contiguous()
+    gd = Grid(
+        ni, nj, nk, x, y, z, physical=physical,
+        gi0=gi0, gj0=gj0, gk0=gk0, global_shape=global_shape,
+    )
+    return gd, (x_pad, y_pad, z_pad)
+
+
+def _local_metric_offset(arr_pad: torch.Tensor, indx, coef: torch.Tensor,
+                         grid: Grid, axis: int) -> torch.Tensor:
+    start = _LOCAL_PAD - _NGHOSTS
+    nz, ny, nx = grid.nz, grid.ny, grid.nx
+    out = None
+    for n, sh in enumerate(indx):
+        sh = int(sh)
+        if axis == 0:
+            sl = arr_pad[
+                start:start + nz,
+                start:start + ny,
+                start + sh:start + sh + nx,
+            ]
+        elif axis == 1:
+            sl = arr_pad[
+                start:start + nz,
+                start + sh:start + sh + ny,
+                start:start + nx,
+            ]
+        else:
+            sl = arr_pad[
+                start + sh:start + sh + nz,
+                start:start + ny,
+                start:start + nx,
+            ]
+        term = coef[n] * sl
+        out = term if out is None else out + term
+    return out
+
+
+def calc_metric_local(grid: Grid, x_pad: torch.Tensor, y_pad: torch.Tensor,
+                      z_pad: torch.Tensor, coef=None, indx=None) -> None:
+    """Calculate metric terms on a local block including split-side ghosts."""
+    if coef is None or indx is None:
+        from .fd import centered_operator
+        c, i = centered_operator()
+        if coef is None:
+            coef = c
+        if indx is None:
+            indx = i
+    else:
+        coef = torch.as_tensor(coef, dtype=torch.float32)
+        indx = torch.as_tensor(indx, dtype=torch.int32)
+    x_xi = _local_metric_offset(x_pad, indx, coef, grid, 0)
+    y_xi = _local_metric_offset(y_pad, indx, coef, grid, 0)
+    z_xi = _local_metric_offset(z_pad, indx, coef, grid, 0)
+    x_et = _local_metric_offset(x_pad, indx, coef, grid, 1)
+    y_et = _local_metric_offset(y_pad, indx, coef, grid, 1)
+    z_et = _local_metric_offset(z_pad, indx, coef, grid, 1)
+    x_zt = _local_metric_offset(x_pad, indx, coef, grid, 2)
+    y_zt = _local_metric_offset(y_pad, indx, coef, grid, 2)
+    z_zt = _local_metric_offset(z_pad, indx, coef, grid, 2)
+
+    c0, c1, c2 = _cross(x_xi, y_xi, z_xi, x_et, y_et, z_et)
+    jac_l = torch.zeros_like(c0)
+    jac_l = jac_l + c0 * x_zt
+    jac_l = jac_l + c1 * y_zt
+    jac_l = jac_l + c2 * z_zt
+
+    xi0, xi1, xi2 = _cross(x_et, y_et, z_et, x_zt, y_zt, z_zt)
+    et0, et1, et2 = _cross(x_zt, y_zt, z_zt, x_xi, y_xi, z_xi)
+    zt0, zt1, zt2 = c0, c1, c2
+    raw = {
+        "jac": jac_l,
+        "xi_x": xi0 / jac_l,
+        "xi_y": xi1 / jac_l,
+        "xi_z": xi2 / jac_l,
+        "eta_x": et0 / jac_l,
+        "eta_y": et1 / jac_l,
+        "eta_z": et2 / jac_l,
+        "zeta_x": zt0 / jac_l,
+        "zeta_y": zt1 / jac_l,
+        "zeta_z": zt2 / jac_l,
+    }
+    i_lo = max(0, _NGHOSTS - grid.gi0)
+    i_hi = min(
+        grid.nx - 1, _NGHOSTS + (grid.global_ni - 1) - grid.gi0
+    )
+    j_lo = max(0, _NGHOSTS - grid.gj0)
+    j_hi = min(
+        grid.ny - 1, _NGHOSTS + (grid.global_nj - 1) - grid.gj0
+    )
+    k_lo = max(0, _NGHOSTS - grid.gk0)
+    k_hi = min(
+        grid.nz - 1, _NGHOSTS + (grid.global_nk - 1) - grid.gk0
+    )
+    for name in _METRIC_NAMES:
+        arr = torch.zeros((grid.nz, grid.ny, grid.nx), dtype=torch.float32)
+        if i_hi >= i_lo and j_hi >= j_lo and k_hi >= k_lo:
+            arr[
+                k_lo:k_hi + 1,
+                j_lo:j_hi + 1,
+                i_lo:i_hi + 1,
+            ] = raw[name][
+                k_lo:k_hi + 1,
+                j_lo:j_hi + 1,
+                i_lo:i_hi + 1,
+            ]
+        _symmetry_sides(
+            arr, grid.ni, grid.nj, grid.nk,
+            physical=grid.physical, offset=_NGHOSTS,
+        )
+        setattr(grid, name, arr)
+
+
+def import_metric_local(grid: Grid, directory: str, px: int = 0,
+                        py: int = 0, pz: int = 0) -> None:
+    """Read global metric regions covering this local block and its ghosts."""
+    from .io import netcdf as io_netcdf
+
+    gi_first = max(0, grid.gi0 - _NGHOSTS)
+    gi_end = min(grid.global_ni, grid.gi0 + grid.ni + _NGHOSTS)
+    gj_first = max(0, grid.gj0 - _NGHOSTS)
+    gj_end = min(grid.global_nj, grid.gj0 + grid.nj + _NGHOSTS)
+    gk_first = max(0, grid.gk0 - _NGHOSTS)
+    gk_end = min(grid.global_nk, grid.gk0 + grid.nk + _NGHOSTS)
+    if (gi_end <= gi_first or gj_end <= gj_first
+            or gk_end <= gk_first):
+        raise RuntimeError("imported metric local region is empty")
+    region = io_netcdf.read_metric_region(
+        directory, list(_METRIC_NAMES),
+        gi_first, gi_end, gj_first, gj_end, gk_first, gk_end,
+        px=px, py=py, pz=pz,
+    )
+    i0 = gi_first - grid.gi0 + _NGHOSTS
+    j0 = gj_first - grid.gj0 + _NGHOSTS
+    k0 = gk_first - grid.gk0 + _NGHOSTS
+    for name in _METRIC_NAMES:
+        arr = torch.zeros((grid.nz, grid.ny, grid.nx), dtype=torch.float32)
+        reg = region[name]
+        expected = (
+            gk_end - gk_first, gj_end - gj_first, gi_end - gi_first
+        )
+        if tuple(reg.shape) != expected:
+            raise ValueError(
+                "Imported metric file shape does not match global grid shape"
+            )
+        arr[
+            k0:k0 + reg.shape[0],
+            j0:j0 + reg.shape[1],
+            i0:i0 + reg.shape[2],
+        ] = reg
+        _symmetry_sides(
+            arr, grid.ni, grid.nj, grid.nk,
+            physical=grid.physical, offset=_NGHOSTS,
+        )
+        setattr(grid, name, arr)

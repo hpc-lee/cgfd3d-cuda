@@ -342,6 +342,62 @@ def _cell_corners(grid: Grid, i: int, j: int, k: int):
     return px, py, pz
 
 
+def _fallback_local_index(grid: Grid, sx_f: float, sy_f: float, sz_f: float,
+                          sx_t, sy_t, sz_t):
+    """Nearest-node fallback for points exactly on a local block boundary.
+
+    The tiled convex-hexahedron search only covers physical cells of the
+    block.  A point lying exactly on the block's lower-left node is a corner
+    of cells whose lower corner may be in the ghost layer on every axis, so
+    those cells are not visited by the tiled traversal.  For local blocks we
+    look up the nearest node, inspect its adjacent cells and fall back to the
+    node itself when the point is an exact node coordinate.
+    """
+    dx = grid.x - sx_f
+    dy = grid.y - sy_f
+    dz = grid.z - sz_f
+    dist2 = (dx * dx + dy * dy) + dz * dz
+    flat = int(torch.argmin(dist2))
+    nx, ny = int(grid.nx), int(grid.ny)
+    ki = flat // (ny * nx)
+    rem = flat % (ny * nx)
+    ji = rem // nx
+    ii = rem % nx
+    for ck in (ki - 1, ki):
+        if ck < 0 or ck >= grid.nz - 1:
+            continue
+        for cj in (ji - 1, ji):
+            if cj < 0 or cj >= grid.ny - 1:
+                continue
+            for ci in (ii - 1, ii):
+                if ci < 0 or ci >= grid.nx - 1:
+                    continue
+                px, py, pz = _cell_corners(grid, ci, cj, ck)
+                if not _is_point_in_hexahedron(
+                    np.float32(sx_f), np.float32(sy_f), np.float32(sz_f),
+                    px, py, pz,
+                ):
+                    continue
+                px_t = torch.from_numpy(px)
+                py_t = torch.from_numpy(py)
+                pz_t = torch.from_numpy(pz)
+                si_inc, sj_inc, sk_inc = _coord2shift_sample(
+                    sx_t, sy_t, sz_t, px_t, py_t, pz_t
+                )
+                si, sj, sk = ci, cj, ck
+                if si_inc > 0.5:
+                    si += 1
+                    si_inc = f32(si_inc - 1.0)
+                if sj_inc > 0.5:
+                    sj += 1
+                    sj_inc = f32(sj_inc - 1.0)
+                if sk_inc > 0.5:
+                    sk += 1
+                    sk_inc = f32(sk_inc - 1.0)
+                return 1, si, sj, sk, si_inc, sj_inc, sk_inc
+    return 1, ii, ji, ki, 0.0, 0.0, 0.0
+
+
 def coord_to_local_index(
     grid: Grid, sx: float, sy: float, sz: float,
     local_claim: bool = False,
@@ -352,10 +408,18 @@ def coord_to_local_index(
     indices (including the three ghost layers) of the nearest grid node and
     ``di/dj/dk`` are fractional offsets in ``(-0.5, 0.5]`` relative to that
     node.  The search follows the original 4x4x4 tile traversal and convex
-    hexahedron test; ``local_claim`` is accepted for API symmetry with the 2D
-    station resolver.
+    hexahedron test.  On a local block (``local_claim=True``) a nearest-node
+    fallback handles points exactly on a block boundary node.
     """
-    del local_claim
+    gi0 = int(getattr(grid, "gi0", 0))
+    gj0 = int(getattr(grid, "gj0", 0))
+    gk0 = int(getattr(grid, "gk0", 0))
+    full_grid = (
+        gi0 == 0 and gj0 == 0 and gk0 == 0
+        and grid.ni == grid.global_ni
+        and grid.nj == grid.global_nj
+        and grid.nk == grid.global_nk
+    )
     sx_f = f32(sx)
     sy_f = f32(sy)
     sz_f = f32(sz)
@@ -453,6 +517,10 @@ def coord_to_local_index(
                         sk += 1
                         sk_inc = f32(sk_inc - 1.0)
                     return 1, si, sj, sk, si_inc, sj_inc, sk_inc
+    if local_claim and not full_grid:
+        return _fallback_local_index(
+            grid, sx_f, sy_f, sz_f, sx_t, sy_t, sz_t
+        )
     return 0, -1000, -1000, -1000, 0.0, 0.0, 0.0
 
 

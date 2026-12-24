@@ -22,7 +22,7 @@ from ..io.station import (
 )
 from ..locate import resolve_stations
 from ..numeric import f32
-from ..parallel import ParallelContext
+from ..parallel import ParallelContext, local_boundary_dict
 from .allocation import allocate_device_buffers
 from .contract import validate_metadata
 from .distributed import (
@@ -245,7 +245,10 @@ def _warn_receiver_lines(cfg: SimulationConfig, ni: int, nj: int,
 
 def _prepare_boundary_data(cfg: SimulationConfig, inputs, md, dt: float,
                            parallel):
-    boundary_params = cfg.boundaries.to_dict()
+    boundary_params = (
+        local_boundary_dict(cfg.boundaries, parallel.physical)
+        if parallel is not None else cfg.boundaries.to_dict()
+    )
     boundary_data = prepare_boundary(
         boundary_params, inputs, md, float(dt), parallel=parallel
     )
@@ -375,13 +378,38 @@ def _run_simulation(cfg: SimulationConfig, verbose: int,
         sim, cfg, fd_tables, dt, steps, writers, parallel, meta, levels
     )
     t_solve = time.perf_counter() - t_solve
-    if is_root and hasattr(sim, "pgvad"):
-        pg = sim.pgvad()
-        if pg is not None and int(pg.numel()) > 0:
+    pg = sim.pgvad() if hasattr(sim, "pgvad") else None
+    if parallel is None or parallel.size <= 1:
+        if is_root and pg is not None and int(pg.numel()) > 0:
             write_pgvad_file(
                 cfg.output.directory, pg,
                 int(inputs.nx), int(inputs.ny), ni, nj,
                 global_start=(int(gd.gi0), int(gd.gj0)),
+            )
+    else:
+        local_pg = None
+        if pg is not None and int(pg.numel()) > 0:
+            local_pg = pg.detach().cpu().numpy()
+        parts = parallel.comm.allgather((
+            local_pg, int(inputs.ni), int(inputs.nj),
+            int(gd.gi0), int(gd.gj0),
+        ))
+        if is_root and any(part[0] is not None for part in parts):
+            gn_i, gn_j, _ = cfg.grid.shape
+            full = torch.zeros(
+                (15, gn_j + 6, gn_i + 6), dtype=torch.float32
+            )
+            for arr, lni, lnj, gi0, gj0 in parts:
+                if arr is None:
+                    continue
+                t = torch.from_numpy(arr).reshape(15, lnj + 6, lni + 6)
+                full[
+                    :, gj0 + 3:gj0 + 3 + lnj, gi0 + 3:gi0 + 3 + lni
+                ] = t[:, 3:3 + lnj, 3:3 + lni]
+            write_pgvad_file(
+                cfg.output.directory, full,
+                gn_i + 6, gn_j + 6, gn_i, gn_j,
+                global_start=(0, 0),
             )
     result["timings"] = {
         "preprocess": t_preprocess,

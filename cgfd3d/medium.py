@@ -1005,11 +1005,24 @@ def _estimate_dtmax(md: Medium, inputs, cfl: float) -> Dict[str, Any]:
     ni2 = int(getattr(inputs, "ni2", ni1 + ni - 1))
     nj2 = int(getattr(inputs, "nj2", nj1 + nj - 1))
     nk2 = int(getattr(inputs, "nk2", nk1 + nk - 1))
-    # Original loops use i < ni2, j < nj2, k < nk2.
+    gi0 = int(getattr(inputs, "gi0", 0))
+    gj0 = int(getattr(inputs, "gj0", 0))
+    gk0 = int(getattr(inputs, "gk0", 0))
+    global_ni = int(getattr(inputs, "global_ni", ni))
+    global_nj = int(getattr(inputs, "global_nj", nj))
+    global_nk = int(getattr(inputs, "global_nk", nk))
+    # The original loop uses i < ni2, j < nj2, k < nk2 (global array
+    # indices), excluding the final physical node of each axis.  A local
+    # block on a process-grid split must include its own last interior node
+    # so the union over ranks covers every global node except the domain's
+    # last one.
+    end_i = ni2 if gi0 + ni >= global_ni else ni2 + 1
+    end_j = nj2 if gj0 + nj >= global_nj else nj2 + 1
+    end_k = nk2 if gk0 + nk >= global_nk else nk2 + 1
     sl = (
-        slice(nk1, nk2),
-        slice(nj1, nj2),
-        slice(ni1, ni2),
+        slice(nk1, end_k),
+        slice(nj1, end_j),
+        slice(ni1, end_i),
     )
     xs = x[sl].to(F32)
     ys = y[sl].to(F32)
@@ -1068,12 +1081,12 @@ def _estimate_dtmax(md: Medium, inputs, cfl: float) -> Dict[str, Any]:
     for kk in (-1, 1):
         for jj in (-1, 1):
             for ii in (-1, 1):
-                i_sl = (slice(nk1, nk2), slice(nj1, nj2),
-                        slice(ni1 - ii, ni2 - ii))
-                j_sl = (slice(nk1, nk2), slice(nj1 - jj, nj2 - jj),
-                        slice(ni1, ni2))
-                k_sl = (slice(nk1 - kk, nk2 - kk),
-                        slice(nj1, nj2), slice(ni1, ni2))
+                i_sl = (slice(nk1, end_k), slice(nj1, end_j),
+                        slice(ni1 - ii, end_i - ii))
+                j_sl = (slice(nk1, end_k), slice(nj1 - jj, end_j - jj),
+                        slice(ni1, end_i))
+                k_sl = (slice(nk1 - kk, end_k - kk),
+                        slice(nj1, end_j), slice(ni1, end_i))
                 x1, y1, z1 = x[i_sl], y[i_sl], z[i_sl]
                 x2, y2, z2 = x[j_sl], y[j_sl], z[j_sl]
                 x3, y3, z3 = x[k_sl], y[k_sl], z[k_sl]

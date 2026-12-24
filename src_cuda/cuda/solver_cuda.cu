@@ -512,6 +512,7 @@ struct Simulation::Impl {
 
   bool halo_active_mpi = false;
   size_t halo_xcount = 0, halo_ycount = 0, halo_zcount = 0;
+  HaloMpiState halo_;
   float* pg_d = nullptr;
   float* dis_d = nullptr;
   size_t pg_numel = 0;
@@ -583,6 +584,25 @@ struct Simulation::Impl {
     gd.siz_iy = static_cast<size_t>(gd.nx);
     gd.siz_iz = static_cast<size_t>(gd.nx) * static_cast<size_t>(gd.ny);
     gd.siz_icmp = gd.siz_iz * static_cast<size_t>(gd.nz);
+
+    if (gd.mpi_launched || gd.mpi_size > 1) {
+      int dev_count = 0;
+      const cudaError_t derr = cudaGetDeviceCount(&dev_count);
+      if (derr != cudaSuccess || dev_count <= 0) {
+        throw std::runtime_error(
+            "cannot query visible CUDA devices for MPI rank " +
+            std::to_string(gd.mpi_rank));
+      }
+      int dev = gd.mpi_rank;
+      if (dev < 0 || dev >= dev_count) dev = gd.mpi_rank % dev_count;
+      if (dev < 0) dev = 0;
+      const cudaError_t serr = cudaSetDevice(dev);
+      if (serr != cudaSuccess) {
+        throw std::runtime_error(
+            "cannot select CUDA device " + std::to_string(dev) + ": " +
+            cudaGetErrorString(serr));
+      }
+    }
 
     const int medium_kind_in = next_i();
     const int visco_kind_in = next_i();
@@ -1231,6 +1251,38 @@ struct Simulation::Impl {
     halo_xcount = static_cast<size_t>(ncmp) * gd.nz * gd.ny * 3;
     halo_ycount = static_cast<size_t>(ncmp) * gd.nz * 3 * gd.nx;
     halo_zcount = static_cast<size_t>(ncmp) * 3 * gd.ny * gd.nx;
+    if (halo_active_mpi) {
+      float* hsx = ptr<float>(kBufHaloSendX);
+      float* hrx = ptr<float>(kBufHaloRecvX);
+      float* hsy = ptr<float>(kBufHaloSendY);
+      float* hry = ptr<float>(kBufHaloRecvY);
+      float* hsz = ptr<float>(kBufHaloSendZ);
+      float* hrz = ptr<float>(kBufHaloRecvZ);
+      if (hsx == nullptr || hrx == nullptr ||
+          hsy == nullptr || hry == nullptr ||
+          hsz == nullptr || hrz == nullptr) {
+        throw std::runtime_error("missing MPI halo device buffers");
+      }
+      float* send_ptrs[6] = {
+          hsx, hsx + halo_xcount,
+          hsy, hsy + halo_ycount,
+          hsz, hsz + halo_zcount,
+      };
+      float* recv_ptrs[6] = {
+          hrx, hrx + halo_xcount,
+          hry, hry + halo_ycount,
+          hrz, hrz + halo_zcount,
+      };
+      const int neighbors[6] = {
+          gd.neigh_x_low, gd.neigh_x_high,
+          gd.neigh_y_front, gd.neigh_y_back,
+          gd.neigh_z_low, gd.neigh_z_high,
+      };
+      halo_mpi_create(
+          &halo_, ncmp, gd.nx, gd.ny, gd.nz,
+          gd.ni1, gd.ni2, gd.nj1, gd.nj2, gd.nk1, gd.nk2,
+          neighbors, send_ptrs, recv_ptrs);
+    }
 
     if (top_free_) {
       pg_numel = static_cast<size_t>(15) * gd.ny * gd.nx;
@@ -1246,6 +1298,7 @@ struct Simulation::Impl {
   }
 
   ~Impl() {
+    halo_mpi_destroy(&halo_);
     if (pg_d != nullptr) cudaFree(pg_d);
     if (dis_d != nullptr) cudaFree(dis_d);
   }
@@ -1579,6 +1632,27 @@ struct Simulation::Impl {
     return chunk;
   }
 
+  float* halo_level_d(int stage_kind) {
+    if (stage_kind < 0 || stage_kind > 2) {
+      throw std::runtime_error("halo invalid stage_kind");
+    }
+    return (stage_kind == 2) ? w_end_d : w_tmp_d;
+  }
+
+  void halo_begin() {
+    if (halo_active_mpi) halo_mpi_begin(&halo_);
+  }
+
+  void halo_send(int stage_kind) {
+    if (!halo_active_mpi) return;
+    halo_mpi_send(&halo_, halo_level_d(stage_kind));
+  }
+
+  void halo_finish(int stage_kind) {
+    if (!halo_active_mpi) return;
+    halo_mpi_finish(&halo_, halo_level_d(stage_kind));
+  }
+
   void onestage(int it, int istage, float coef_a, float coef_b,
                 int stage_kind) {
     if (it < 0 || it >= nt_total) {
@@ -1836,26 +1910,9 @@ const std::vector<SnapshotInfo>& Simulation::snapshots() const {
 }
 const Grid& Simulation::grid() const { return impl_->gd_copy; }
 bool Simulation::halo_active() const { return impl_->halo_active_mpi; }
-void Simulation::halo_begin() {
-  if (impl_->halo_active_mpi) {
-    throw std::runtime_error(
-        "3D MPI halo exchange is completed in step 7");
-  }
-}
-void Simulation::halo_send(int stage_kind) {
-  (void)stage_kind;
-  if (impl_->halo_active_mpi) {
-    throw std::runtime_error(
-        "3D MPI halo exchange is completed in step 7");
-  }
-}
-void Simulation::halo_finish(int stage_kind) {
-  (void)stage_kind;
-  if (impl_->halo_active_mpi) {
-    throw std::runtime_error(
-        "3D MPI halo exchange is completed in step 7");
-  }
-}
+void Simulation::halo_begin() { impl_->halo_begin(); }
+void Simulation::halo_send(int stage_kind) { impl_->halo_send(stage_kind); }
+void Simulation::halo_finish(int stage_kind) { impl_->halo_finish(stage_kind); }
 const std::vector<int>& Simulation::owned_receiver_indices() const {
   return impl_->owned_receiver_indices;
 }

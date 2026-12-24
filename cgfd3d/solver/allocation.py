@@ -32,11 +32,14 @@ def _select_device(inputs) -> torch.device:
     ) > 1:
         rank = int(getattr(inputs, "mpi_rank", 0))
         count = torch.cuda.device_count()
-        if rank < 0 or rank >= count:
+        if count <= 0:
             raise RuntimeError(
-                f"MPI rank {rank} has no visible CUDA device (visible={count})"
+                f"MPI rank {rank} has no visible CUDA device"
             )
-        torch.cuda.set_device(rank)
+        # Use the visible index equal to rank; when ranks outnumber visible
+        # devices, map modulo the device count so oversubscribed runs work.
+        device_index = rank if rank < count else rank % count
+        torch.cuda.set_device(device_index)
     return torch.device("cuda", torch.cuda.current_device())
 
 

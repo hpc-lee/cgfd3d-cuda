@@ -410,6 +410,36 @@ def read_media_file(directory: str, names: List[str], ni: int, nj: int,
     return out
 
 
+def read_media_region(directory: str, names: List[str],
+                      i0: int, i1: int, j0: int, j1: int,
+                      k0: int, k1: int, px: int = 0, py: int = 0,
+                      pz: int = 0) -> Dict[str, torch.Tensor]:
+    """Read physical ``(k, j, i)`` slices from a media block file."""
+    if i1 <= i0 or j1 <= j0 or k1 <= k0:
+        raise ValueError("media read region is empty")
+    path = media_filename(directory, px, py, pz)
+    expected = (k1 - k0, j1 - j0, i1 - i0)
+    out: Dict[str, torch.Tensor] = {}
+    with Dataset(path, "r") as ds:
+        ds.set_auto_mask(False)
+        for name in names:
+            if name not in ds.variables:
+                raise ValueError(
+                    f"missing imported medium component: {name} in {path}"
+                )
+            arr = torch.as_tensor(
+                ds.variables[name][k0:k1, j0:j1, i0:i1],
+                dtype=torch.float32,
+            ).contiguous()
+            if tuple(arr.shape) != expected:
+                raise ValueError(
+                    f"media file {path}: region for {name!r} has shape "
+                    f"{tuple(arr.shape)}, expected {expected}"
+                )
+            out[name] = arr
+    return out
+
+
 def write_media_file(directory: str, components: Dict[str, torch.Tensor],
                      ni: int, nj: int, nk: int, px: int = 0, py: int = 0,
                      pz: int = 0, global_start=(0, 0, 0),
