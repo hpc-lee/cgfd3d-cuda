@@ -78,6 +78,6 @@ receiver-line and PGVAD outputs (`b01_mpi_consistency.json`).
 python3 -m unittest discover -s tests
 ```
 
-Result: 142 tests, OK (6 skipped: optional reference-compare tests requiring
-`CGFD3D_REF_DIR`).  Includes `tests/test_preprocess.py` and
-`tests/test_post.py`.
+Result: 143 tests, OK (10 skipped when `CGFD3D_REF_DIR` is unset; 4 skipped
+when it is set: optional reference-compare tests).  Includes
+`tests/test_preprocess.py` and `tests/test_post.py`.
