@@ -131,8 +131,8 @@ int compute_snap_max_frames(const SnapshotInfo& snap, int nt_total,
 }
 
 // ---------------------------------------------------------------------------
-// Sampling kernel: trilinear station interpolation using the original
-// reference expression (including its corner-5 duplicate), plus line nodes.
+// Sampling kernel: trilinear station interpolation (including its corner-5
+// duplicate), plus line nodes.
 // ---------------------------------------------------------------------------
 __global__ void __launch_bounds__(256) sample_accum_kernel(
     const float* __restrict__ w_end,

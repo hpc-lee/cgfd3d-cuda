@@ -1,7 +1,7 @@
 /*
  * CUDA kernels for 3D ghost-layer halo exchange (six faces).
- * The CUDA-aware MPI transport drives them on device buffers in the
- * original x-then-y-then-z face order.
+ * The CUDA-aware MPI transport drives them on device buffers face by
+ * face in x, y, then z order.
  */
 
 #include "halo_exchange.cuh"

@@ -246,7 +246,7 @@ def allocate_device_buffers(inputs, md, params: Dict[str, Any],
         buffers[f"fd_{name}_len"] = _to_gpu(lens_t, torch.int32, device)
     del npairs, nstages, nops, kmax
 
-    # MPI halo send/receive buffers (only for multiple ranks; step 7).
+    # MPI halo send/receive buffers (only for multiple ranks).
     mpi_size = int(getattr(inputs, "mpi_size", 1))
     if mpi_size > 1:
         counts = {

@@ -7,8 +7,8 @@
 // 3D ghost-layer halo pack/unpack kernels.  Each direction packs three ghost
 // layers for all nine components on both sides in one launch.  The MPI
 // transport drives these kernels on device buffers with CUDA-aware MPI in
-// the original x-then-y-then-z face order so corners are filled by the
-// sequential face exchanges.
+// x, y, then z face order so corners are filled by the sequential face
+// exchanges.
 
 void halo_pack_x_apply_device(
     const float* w, int ncmp, int nz, int ny, size_t siz_iy, size_t siz_iz,

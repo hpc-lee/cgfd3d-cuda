@@ -4,8 +4,8 @@
 #include <stddef.h>
 
 /*******************************************************************************
- * macros for finite-difference stencil evaluation (kept for parity with the
- * original 3D kernels; hot paths use the inline helpers in inner_drp.cuh)
+ * macros for finite-difference stencil evaluation (hot paths use the
+ * inline helpers in inner_drp.cuh)
  *******************************************************************************/
 
 #define M_FD_SHIFT(deriv, var, iptr, fd_length, fd_shift, fd_coef, n) \
