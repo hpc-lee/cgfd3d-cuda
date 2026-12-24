@@ -62,10 +62,14 @@ To regenerate the references, run the original solver through the same
 translation layer:
 
 ```bash
-python3 benchmark/run_cases.py --all --generate-reference --gpu 1 \
-  --orig-bin /home/lihl/.hermes/cache/scratch/cgfd3d_orig/main \
-  --orig-graves-bin /home/lihl/.hermes/cache/scratch/cgfd3d_graves_ref/main
+CGFD3D_ORIG_BIN=/path/to/cgfd3d_orig/main \
+CGFD3D_GRAVES_BIN=/path/to/cgfd3d_graves_ref/main \
+python3 benchmark/run_cases.py --all --generate-reference --gpu 1
 ```
+
+`--orig-bin` and `--orig-graves-bin` override the environment variables.
+For the larger case, `--orig-bin` (or `CGFD3D_ORIG_BIN`) is required unless
+`--no-original` is passed.
 
 The original binaries were built from the read-only algorithm reference
 `gpu-CGFD3D-elastic` at commit `ed6b418`.  `cgfd3d_graves_ref/main` carries

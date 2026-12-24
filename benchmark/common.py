@@ -23,8 +23,8 @@ if str(REPO_ROOT) not in sys.path:
 
 TARGET_REL = 5.0e-5
 LIMIT_REL = 1.0e-4
-DEFAULT_ORIG_BIN = "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main"
-DEFAULT_GRAVES_BIN = "/home/lihl/.hermes/cache/scratch/cgfd3d_graves_ref/main"
+DEFAULT_ORIG_BIN = os.environ.get("CGFD3D_ORIG_BIN", "")
+DEFAULT_GRAVES_BIN = os.environ.get("CGFD3D_GRAVES_BIN", "")
 
 
 def load_json(path: str) -> Dict[str, Any]:
@@ -43,6 +43,23 @@ def abspath(path: str) -> str:
     if os.path.isabs(path):
         return os.path.normpath(path)
     return os.path.normpath(str(REPO_ROOT / path))
+
+
+def display_path(path: str) -> str:
+    """Return a repository-relative path (or basename) for saved reports."""
+    abs_path = os.path.abspath(path)
+    rel = os.path.relpath(abs_path, str(REPO_ROOT))
+    if rel == ".." or rel.startswith(".." + os.sep):
+        return os.path.basename(os.path.normpath(path))
+    return rel.replace(os.sep, "/")
+
+
+def binary_label(path: str) -> str:
+    """Return a host-independent label for a solver binary."""
+    norm = os.path.normpath(path)
+    parent = os.path.basename(os.path.dirname(norm))
+    name = os.path.basename(norm)
+    return f"{parent}/{name}" if parent else name
 
 
 def prepare_case(case_dir: str, verbose: bool = True) -> None:
@@ -138,7 +155,7 @@ def run_ours(config_path: str, output_dir: str, gpu_index: int = 0,
         "wall": wall,
         "gpu_peak_mib": peak,
         "timing": timing,
-        "log": log_path,
+        "log": display_path(log_path),
         "returncode": rc,
     }
     if rc != 0 or not os.path.isdir(out_abs) or "timing:" not in out:
@@ -502,7 +519,7 @@ def generate_superposed_reference(config_path: str, work_dir: str,
         "case": "b04",
         "variant": "default",
         "config": config_path,
-        "original_bin": bin_path,
+        "original_bin": binary_label(bin_path),
         "method": "linear superposition of force-only and moment-only runs",
         "note": (
             "legacy cmp_fi_mij=3 activates force only (else-if); this "
@@ -513,7 +530,7 @@ def generate_superposed_reference(config_path: str, work_dir: str,
             key: {
                 "wall_seconds": run["wall"],
                 "gpu_peak_mib": run["gpu_peak_mib"],
-                "orig_out": run["orig_out"],
+                "orig_out": display_path(run["orig_out"]),
             }
             for key, run in runs.items()
         },

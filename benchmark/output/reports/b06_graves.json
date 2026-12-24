@@ -11,15 +11,15 @@
       "solve": 0.0244,
       "total": 0.5582
     },
-    "log": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b06/graves/ours_run.log",
+    "log": "benchmark/output/run/b06/graves/ours_run.log",
     "returncode": 0
   },
   "reference": {
     "case": "b06",
     "variant": "graves",
     "config": "benchmark/cases/b06/config_graves.json",
-    "original_bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_graves_ref/main",
-    "command": "/home/lihl/.hermes/cache/scratch/cgfd3d_graves_ref/main /data/lihl/code/cgfd3d-cuda/benchmark/output/run/b06/graves/orig_work/orig_config.json 0",
+    "original_bin": "cgfd3d_graves_ref/main",
+    "command": "cgfd3d_graves_ref/main benchmark/output/run/b06/graves/orig_work/orig_config.json 0",
     "cuda_visible_devices": "1",
     "wall_seconds": 1.4031120650470257,
     "gpu_peak_mib": 274

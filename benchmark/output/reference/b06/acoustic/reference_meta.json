@@ -2,8 +2,8 @@
   "case": "b06",
   "variant": "acoustic",
   "config": "benchmark/cases/b06/config_acoustic.json",
-  "original_bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main",
-  "command": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main /data/lihl/code/cgfd3d-cuda/benchmark/output/run/b06/acoustic/orig_work/orig_config.json 0",
+  "original_bin": "cgfd3d_orig/main",
+  "command": "cgfd3d_orig/main benchmark/output/run/b06/acoustic/orig_work/orig_config.json 0",
   "cuda_visible_devices": "1",
   "wall_seconds": 1.3976408671587706,
   "gpu_peak_mib": 274

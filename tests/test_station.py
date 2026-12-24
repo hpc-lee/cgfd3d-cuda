@@ -24,9 +24,6 @@ from cgfd3d.io.station import (
 from cgfd3d.numeric import f32
 import torch
 
-_REF_DEFAULT = "/home/lihl/.hermes/cache/scratch/cgfd3d_ref"
-
-
 def _bits(x):
     return struct.unpack("<I", struct.pack("<f", float(x)))[0]
 
@@ -55,7 +52,7 @@ def _ref_dir():
     ref = os.environ.get("CGFD3D_REF_DIR", "")
     if ref:
         return ref if os.path.isdir(ref) else ""
-    return _REF_DEFAULT if os.path.isdir(_REF_DEFAULT) else ""
+    return ""
 
 
 class TestStationParser(unittest.TestCase):

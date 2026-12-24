@@ -28,8 +28,10 @@ from benchmark.common import (
     DEFAULT_GRAVES_BIN,
     DEFAULT_ORIG_BIN,
     abspath,
+    binary_label,
     compare_outputs,
     copy_reference,
+    display_path,
     generate_superposed_reference,
     load_json,
     prepare_case,
@@ -168,8 +170,10 @@ def _generate_ref(entry, args, bin_path: str):
         "case": case,
         "variant": variant,
         "config": config,
-        "original_bin": bin_path,
-        "command": f"{bin_path} {res['orig_config']} 0",
+        "original_bin": binary_label(bin_path),
+        "command": (
+            f"{binary_label(bin_path)} {display_path(res['orig_config'])} 0"
+        ),
         "cuda_visible_devices": str(args.gpu),
         "wall_seconds": res["wall"],
         "gpu_peak_mib": res["gpu_peak_mib"],
@@ -203,6 +207,11 @@ def run_small_case(entry, args, default_bin: str):
         bin_path = args.orig_graves_bin
     ref_meta = None
     if args.generate_reference:
+        if not bin_path:
+            raise RuntimeError(
+                "original binary not set; pass --orig-bin/--orig-graves-bin "
+                "or set CGFD3D_ORIG_BIN/CGFD3D_GRAVES_BIN"
+            )
         if not os.path.exists(bin_path):
             raise RuntimeError(f"original binary not found: {bin_path}")
         if case == "b04":
@@ -280,6 +289,11 @@ def run_large_case(entry, args):
     orig = None
     if not args.no_original:
         bin_path = args.orig_bin
+        if not bin_path:
+            raise RuntimeError(
+                "original binary not set; pass --orig-bin "
+                "or set CGFD3D_ORIG_BIN"
+            )
         if not os.path.exists(bin_path):
             raise RuntimeError(f"original binary not found: {bin_path}")
         work = os.path.join(_work_dir(case, variant), "orig_work")
@@ -295,6 +309,13 @@ def run_large_case(entry, args):
             f"timeloop={orig.get('timeloop')} "
             f"gpu_peak={orig['gpu_peak_mib']} MiB"
         )
+    orig_report = None
+    if orig is not None:
+        orig_report = dict(orig)
+        orig_report["log"] = display_path(orig["log"])
+        orig_report["orig_out"] = display_path(orig["orig_out"])
+        orig_report["orig_config"] = display_path(orig["orig_config"])
+        orig_report["bin"] = binary_label(orig["bin"])
     summary = {
         "case": case,
         "variant": variant,
@@ -304,7 +325,7 @@ def run_large_case(entry, args):
         "dt": raw["time"]["dt"],
         "medium": raw["medium"],
         "ours": ours,
-        "original": orig,
+        "original": orig_report,
         "speedup_wall": (
             orig["wall"] / ours["wall"] if orig is not None else None
         ),
@@ -344,8 +365,15 @@ def main(argv=None) -> int:
     parser.add_argument("--list", action="store_true", help="list cases")
     parser.add_argument("--generate-reference", action="store_true",
                         help="run the original program and save references")
-    parser.add_argument("--orig-bin", default=DEFAULT_ORIG_BIN)
-    parser.add_argument("--orig-graves-bin", default=DEFAULT_GRAVES_BIN)
+    parser.add_argument(
+        "--orig-bin", default=DEFAULT_ORIG_BIN,
+        help="original solver binary (default: $CGFD3D_ORIG_BIN)",
+    )
+    parser.add_argument(
+        "--orig-graves-bin", default=DEFAULT_GRAVES_BIN,
+        help="original Graves-Q solver binary "
+             "(default: $CGFD3D_GRAVES_BIN)",
+    )
     parser.add_argument("--gpu", type=int, default=0,
                         help="idle GPU index for CUDA_VISIBLE_DEVICES")
     parser.add_argument("--timeout", type=float, default=1800.0)

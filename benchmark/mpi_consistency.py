@@ -18,7 +18,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from benchmark.common import abspath, load_json, prepare_case, run_ours, write_json
+from benchmark.common import (
+    abspath,
+    display_path,
+    load_json,
+    prepare_case,
+    run_ours,
+    write_json,
+)
 
 CONFIG = "benchmark/cases/b01/config.json"
 
@@ -134,7 +141,7 @@ def main(argv=None) -> int:
         "bitwise_equal": ok,
         "serial": serial,
         "mpi_wall": wall,
-        "mpi_log": log_path,
+        "mpi_log": display_path(log_path),
         "comparison": comparison,
     }
     report_path = str(

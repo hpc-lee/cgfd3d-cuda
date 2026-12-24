@@ -2,8 +2,8 @@
   "case": "b06",
   "variant": "aniso",
   "config": "benchmark/cases/b06/config_aniso.json",
-  "original_bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main",
-  "command": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main /data/lihl/code/cgfd3d-cuda/benchmark/output/run/b06/aniso/orig_work/orig_config.json 0",
+  "original_bin": "cgfd3d_orig/main",
+  "command": "cgfd3d_orig/main benchmark/output/run/b06/aniso/orig_work/orig_config.json 0",
   "cuda_visible_devices": "1",
   "wall_seconds": 1.4772129971534014,
   "gpu_peak_mib": 274

@@ -4,22 +4,22 @@
   "config": "benchmark/cases/b01/config.json",
   "description": "Cartesian CFSPML + free top, elastic_iso code, analytic moment",
   "ours": {
-    "wall": 2.3777045644819736,
-    "gpu_peak_mib": 318,
+    "wall": 2.291510684415698,
+    "gpu_peak_mib": 320,
     "timing": {
-      "preprocess": 0.6219,
-      "solve": 0.0268,
-      "total": 0.6487
+      "preprocess": 0.5723,
+      "solve": 0.0263,
+      "total": 0.5986
     },
-    "log": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b01/ours_run.log",
+    "log": "benchmark/output/run/b01/ours_run.log",
     "returncode": 0
   },
   "reference": {
     "case": "b01",
     "variant": "default",
     "config": "benchmark/cases/b01/config.json",
-    "original_bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main",
-    "command": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main /data/lihl/code/cgfd3d-cuda/benchmark/output/run/b01/default/orig_work/orig_config.json 0",
+    "original_bin": "cgfd3d_orig/main",
+    "command": "cgfd3d_orig/main benchmark/output/run/b01/default/orig_work/orig_config.json 0",
     "cuda_visible_devices": "1",
     "wall_seconds": 1.4722994472831488,
     "gpu_peak_mib": 274
