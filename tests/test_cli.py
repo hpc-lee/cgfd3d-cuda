@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from contextlib import redirect_stderr, redirect_stdout
 
 import torch
@@ -66,8 +67,14 @@ class TestCli(unittest.TestCase):
                 json.dump(valid_config(tmp), f)
             out = io.StringIO()
             err = io.StringIO()
-            with redirect_stdout(out), redirect_stderr(err):
-                code = main([path, "--verbose", "2"])
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message="numpy.ndarray size changed.*",
+                    category=RuntimeWarning,
+                )
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = main([path, "--verbose", "2"])
             self.assertEqual(code, 0, err.getvalue())
             self.assertIn("running:", out.getvalue())
             self.assertIn("timing:", out.getvalue())
