@@ -237,14 +237,17 @@ PYBIND11_MODULE(_cuda, m) {
           }
           const std::string dtype =
               py::str(tensor.attr("dtype")).cast<std::string>();
-          if (dtype.find("float32") == std::string::npos) {
+          bool is_half = false;
+          if (dtype.find("float16") != std::string::npos) {
+            is_half = true;
+          } else if (dtype.find("float32") == std::string::npos) {
             throw std::runtime_error(
-                "all_finite expects float32, got " + dtype);
+                "all_finite expects float32 or float16, got " + dtype);
           }
           const int64_t numel = tensor.attr("numel")().cast<int64_t>();
           const void* ptr = reinterpret_cast<const void*>(
               tensor.attr("data_ptr")().cast<uintptr_t>());
-          return cgfd3d::device_all_finite(ptr, numel, false);
+          return cgfd3d::device_all_finite(ptr, numel, is_half);
         },
         py::arg("tensor"));
 

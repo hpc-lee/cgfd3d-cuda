@@ -6,6 +6,7 @@
 
 #include "halo_exchange.cuh"
 
+#include <cuda_fp16.h>
 #include <stdexcept>
 #include <string>
 
@@ -16,7 +17,7 @@ namespace {
 __global__ void __launch_bounds__(256) halo_pack_x_gpu(
     const float* w, int ncmp, int nz, int ny, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, int ni1, int ni2, float* low, float* high,
-    int has_low, int has_high) {
+    int has_low, int has_high, int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * nz * ny * 3;
   const size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (idx >= total) return;
@@ -29,14 +30,25 @@ __global__ void __launch_bounds__(256) halo_pack_x_gpu(
   const size_t base = static_cast<size_t>(ic) * siz_icmp
                     + static_cast<size_t>(k) * siz_iz
                     + static_cast<size_t>(j) * siz_iy;
-  if (has_low) low[idx] = w[base + static_cast<size_t>(ni1 + r)];
-  if (has_high) high[idx] = w[base + static_cast<size_t>(ni2 - 2 + r)];
+  if (quantized) {
+    const __half* hw = reinterpret_cast<const __half*>(w);
+    const float sc = scales[ic];
+    if (has_low) {
+      low[idx] = __half2float(hw[base + static_cast<size_t>(ni1 + r)]) * sc;
+    }
+    if (has_high) {
+      high[idx] = __half2float(hw[base + static_cast<size_t>(ni2 - 2 + r)]) * sc;
+    }
+  } else {
+    if (has_low) low[idx] = w[base + static_cast<size_t>(ni1 + r)];
+    if (has_high) high[idx] = w[base + static_cast<size_t>(ni2 - 2 + r)];
+  }
 }
 
 __global__ void __launch_bounds__(256) halo_unpack_x_gpu(
     float* w, int ncmp, int nx, int nz, int ny, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, const float* low, const float* high,
-    int has_low, int has_high) {
+    int has_low, int has_high, int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * nz * ny * 3;
   const size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (idx >= total) return;
@@ -49,14 +61,27 @@ __global__ void __launch_bounds__(256) halo_unpack_x_gpu(
   const size_t base = static_cast<size_t>(ic) * siz_icmp
                     + static_cast<size_t>(k) * siz_iz
                     + static_cast<size_t>(j) * siz_iy;
-  if (has_low) w[base + static_cast<size_t>(r)] = low[idx];
-  if (has_high) w[base + static_cast<size_t>(nx - 3 + r)] = high[idx];
+  if (quantized) {
+    __half* hw = reinterpret_cast<__half*>(w);
+    const float inv_sc = 1.0f / scales[ic];
+    if (has_low) {
+      hw[base + static_cast<size_t>(r)] =
+          __float2half_rn(low[idx] * inv_sc);
+    }
+    if (has_high) {
+      hw[base + static_cast<size_t>(nx - 3 + r)] =
+          __float2half_rn(high[idx] * inv_sc);
+    }
+  } else {
+    if (has_low) w[base + static_cast<size_t>(r)] = low[idx];
+    if (has_high) w[base + static_cast<size_t>(nx - 3 + r)] = high[idx];
+  }
 }
 
 __global__ void __launch_bounds__(256) halo_pack_y_gpu(
     const float* w, int ncmp, int nz, int nx, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, int nj1, int nj2, float* low, float* high,
-    int has_low, int has_high) {
+    int has_low, int has_high, int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * nz * nx * 3;
   const size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (idx >= total) return;
@@ -69,18 +94,31 @@ __global__ void __launch_bounds__(256) halo_pack_y_gpu(
   const size_t base = static_cast<size_t>(ic) * siz_icmp
                     + static_cast<size_t>(k) * siz_iz
                     + static_cast<size_t>(i);
-  if (has_low) {
-    low[idx] = w[base + static_cast<size_t>(nj1 + r) * siz_iy];
-  }
-  if (has_high) {
-    high[idx] = w[base + static_cast<size_t>(nj2 - 2 + r) * siz_iy];
+  if (quantized) {
+    const __half* hw = reinterpret_cast<const __half*>(w);
+    const float sc = scales[ic];
+    if (has_low) {
+      low[idx] = __half2float(
+          hw[base + static_cast<size_t>(nj1 + r) * siz_iy]) * sc;
+    }
+    if (has_high) {
+      high[idx] = __half2float(
+          hw[base + static_cast<size_t>(nj2 - 2 + r) * siz_iy]) * sc;
+    }
+  } else {
+    if (has_low) {
+      low[idx] = w[base + static_cast<size_t>(nj1 + r) * siz_iy];
+    }
+    if (has_high) {
+      high[idx] = w[base + static_cast<size_t>(nj2 - 2 + r) * siz_iy];
+    }
   }
 }
 
 __global__ void __launch_bounds__(256) halo_unpack_y_gpu(
     float* w, int ncmp, int nz, int ny, int nx, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, const float* low, const float* high,
-    int has_low, int has_high) {
+    int has_low, int has_high, int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * nz * nx * 3;
   const size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (idx >= total) return;
@@ -93,14 +131,27 @@ __global__ void __launch_bounds__(256) halo_unpack_y_gpu(
   const size_t base = static_cast<size_t>(ic) * siz_icmp
                     + static_cast<size_t>(k) * siz_iz
                     + static_cast<size_t>(i);
-  if (has_low) w[base + static_cast<size_t>(r) * siz_iy] = low[idx];
-  if (has_high) w[base + static_cast<size_t>(ny - 3 + r) * siz_iy] = high[idx];
+  if (quantized) {
+    __half* hw = reinterpret_cast<__half*>(w);
+    const float inv_sc = 1.0f / scales[ic];
+    if (has_low) {
+      hw[base + static_cast<size_t>(r) * siz_iy] =
+          __float2half_rn(low[idx] * inv_sc);
+    }
+    if (has_high) {
+      hw[base + static_cast<size_t>(ny - 3 + r) * siz_iy] =
+          __float2half_rn(high[idx] * inv_sc);
+    }
+  } else {
+    if (has_low) w[base + static_cast<size_t>(r) * siz_iy] = low[idx];
+    if (has_high) w[base + static_cast<size_t>(ny - 3 + r) * siz_iy] = high[idx];
+  }
 }
 
 __global__ void __launch_bounds__(256) halo_pack_z_gpu(
     const float* w, int ncmp, int ny, int nx, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, int nk1, int nk2, float* low, float* high,
-    int has_low, int has_high) {
+    int has_low, int has_high, int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * ny * nx * 3;
   const size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (idx >= total) return;
@@ -113,14 +164,27 @@ __global__ void __launch_bounds__(256) halo_pack_z_gpu(
   const size_t base = static_cast<size_t>(ic) * siz_icmp
                     + static_cast<size_t>(j) * siz_iy
                     + static_cast<size_t>(i);
-  if (has_low) low[idx] = w[base + static_cast<size_t>(nk1 + r) * siz_iz];
-  if (has_high) high[idx] = w[base + static_cast<size_t>(nk2 - 2 + r) * siz_iz];
+  if (quantized) {
+    const __half* hw = reinterpret_cast<const __half*>(w);
+    const float sc = scales[ic];
+    if (has_low) {
+      low[idx] = __half2float(
+          hw[base + static_cast<size_t>(nk1 + r) * siz_iz]) * sc;
+    }
+    if (has_high) {
+      high[idx] = __half2float(
+          hw[base + static_cast<size_t>(nk2 - 2 + r) * siz_iz]) * sc;
+    }
+  } else {
+    if (has_low) low[idx] = w[base + static_cast<size_t>(nk1 + r) * siz_iz];
+    if (has_high) high[idx] = w[base + static_cast<size_t>(nk2 - 2 + r) * siz_iz];
+  }
 }
 
 __global__ void __launch_bounds__(256) halo_unpack_z_gpu(
     float* w, int ncmp, int nz, int ny, int nx, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, const float* low, const float* high,
-    int has_low, int has_high) {
+    int has_low, int has_high, int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * ny * nx * 3;
   const size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (idx >= total) return;
@@ -133,8 +197,21 @@ __global__ void __launch_bounds__(256) halo_unpack_z_gpu(
   const size_t base = static_cast<size_t>(ic) * siz_icmp
                     + static_cast<size_t>(j) * siz_iy
                     + static_cast<size_t>(i);
-  if (has_low) w[base + static_cast<size_t>(r) * siz_iz] = low[idx];
-  if (has_high) w[base + static_cast<size_t>(nz - 3 + r) * siz_iz] = high[idx];
+  if (quantized) {
+    __half* hw = reinterpret_cast<__half*>(w);
+    const float inv_sc = 1.0f / scales[ic];
+    if (has_low) {
+      hw[base + static_cast<size_t>(r) * siz_iz] =
+          __float2half_rn(low[idx] * inv_sc);
+    }
+    if (has_high) {
+      hw[base + static_cast<size_t>(nz - 3 + r) * siz_iz] =
+          __float2half_rn(high[idx] * inv_sc);
+    }
+  } else {
+    if (has_low) w[base + static_cast<size_t>(r) * siz_iz] = low[idx];
+    if (has_high) w[base + static_cast<size_t>(nz - 3 + r) * siz_iz] = high[idx];
+  }
 }
 
 } // namespace
@@ -142,79 +219,85 @@ __global__ void __launch_bounds__(256) halo_unpack_z_gpu(
 void halo_pack_x_apply_device(
     const float* w, int ncmp, int nz, int ny, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, int ni1, int ni2, float* low, float* high,
-    int has_low, int has_high, cudaStream_t stream) {
+    int has_low, int has_high, cudaStream_t stream,
+    int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * nz * ny * 3;
   if (total == 0) return;
   dim3 block(256);
   dim3 grid(static_cast<unsigned>((total + 255) / 256));
   halo_pack_x_gpu<<<grid, block, 0, stream>>>(
       w, ncmp, nz, ny, siz_iy, siz_iz, siz_icmp, ni1, ni2,
-      low, high, has_low, has_high);
+      low, high, has_low, has_high, quantized, scales);
 }
 
 void halo_unpack_x_apply_device(
     float* w, int ncmp, int nx, int nz, int ny, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, const float* low, const float* high,
-    int has_low, int has_high, cudaStream_t stream) {
+    int has_low, int has_high, cudaStream_t stream,
+    int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * nz * ny * 3;
   if (total == 0) return;
   dim3 block(256);
   dim3 grid(static_cast<unsigned>((total + 255) / 256));
   halo_unpack_x_gpu<<<grid, block, 0, stream>>>(
       w, ncmp, nx, nz, ny, siz_iy, siz_iz, siz_icmp,
-      low, high, has_low, has_high);
+      low, high, has_low, has_high, quantized, scales);
 }
 
 void halo_pack_y_apply_device(
     const float* w, int ncmp, int nz, int nx, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, int nj1, int nj2, float* low, float* high,
-    int has_low, int has_high, cudaStream_t stream) {
+    int has_low, int has_high, cudaStream_t stream,
+    int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * nz * nx * 3;
   if (total == 0) return;
   dim3 block(256);
   dim3 grid(static_cast<unsigned>((total + 255) / 256));
   halo_pack_y_gpu<<<grid, block, 0, stream>>>(
       w, ncmp, nz, nx, siz_iy, siz_iz, siz_icmp, nj1, nj2,
-      low, high, has_low, has_high);
+      low, high, has_low, has_high, quantized, scales);
 }
 
 void halo_unpack_y_apply_device(
     float* w, int ncmp, int nz, int ny, int nx, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, const float* low, const float* high,
-    int has_low, int has_high, cudaStream_t stream) {
+    int has_low, int has_high, cudaStream_t stream,
+    int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * nz * nx * 3;
   if (total == 0) return;
   dim3 block(256);
   dim3 grid(static_cast<unsigned>((total + 255) / 256));
   halo_unpack_y_gpu<<<grid, block, 0, stream>>>(
       w, ncmp, nz, ny, nx, siz_iy, siz_iz, siz_icmp,
-      low, high, has_low, has_high);
+      low, high, has_low, has_high, quantized, scales);
 }
 
 void halo_pack_z_apply_device(
     const float* w, int ncmp, int ny, int nx, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, int nk1, int nk2, float* low, float* high,
-    int has_low, int has_high, cudaStream_t stream) {
+    int has_low, int has_high, cudaStream_t stream,
+    int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * ny * nx * 3;
   if (total == 0) return;
   dim3 block(256);
   dim3 grid(static_cast<unsigned>((total + 255) / 256));
   halo_pack_z_gpu<<<grid, block, 0, stream>>>(
       w, ncmp, ny, nx, siz_iy, siz_iz, siz_icmp, nk1, nk2,
-      low, high, has_low, has_high);
+      low, high, has_low, has_high, quantized, scales);
 }
 
 void halo_unpack_z_apply_device(
     float* w, int ncmp, int nz, int ny, int nx, size_t siz_iy, size_t siz_iz,
     size_t siz_icmp, const float* low, const float* high,
-    int has_low, int has_high, cudaStream_t stream) {
+    int has_low, int has_high, cudaStream_t stream,
+    int quantized, const float* scales) {
   const size_t total = static_cast<size_t>(ncmp) * ny * nx * 3;
   if (total == 0) return;
   dim3 block(256);
   dim3 grid(static_cast<unsigned>((total + 255) / 256));
   halo_unpack_z_gpu<<<grid, block, 0, stream>>>(
       w, ncmp, nz, ny, nx, siz_iy, siz_iz, siz_icmp,
-      low, high, has_low, has_high);
+      low, high, has_low, has_high, quantized, scales);
 }
 
 // ---------------------------------------------------------------------------
@@ -255,8 +338,11 @@ void halo_mpi_create(HaloMpiState* st, int ncmp,
                      int nk1, int nk2,
                      const int neighbors[6],
                      float* const send_buffers[6],
-                     float* const recv_buffers[6]) {
+                     float* const recv_buffers[6],
+                     int quantized, const float* scales) {
   st->active = 0;
+  st->quantized = quantized;
+  st->scales = scales;
   st->ncmp = ncmp;
   st->nx = nx;
   st->ny = ny;
@@ -389,7 +475,7 @@ void halo_mpi_send(HaloMpiState* st, float* w) {
   halo_pack_x_apply_device(
       w, st->ncmp, st->nz, st->ny, siz_iy, siz_iz, siz_icmp,
       st->ni1, st->ni2, st->send[0], st->send[1],
-      st->has[0], st->has[1], st->stream);
+      st->has[0], st->has[1], st->stream, st->quantized, st->scales);
   cuda_check(cudaGetLastError(), "halo_pack_x");
   cuda_check(cudaEventRecord(st->pack_done, st->stream),
              "record pack_done x");
@@ -419,12 +505,13 @@ void halo_mpi_finish(HaloMpiState* st, float* w) {
   }
   halo_unpack_x_apply_device(
       w, st->ncmp, st->nx, st->nz, st->ny, siz_iy, siz_iz, siz_icmp,
-      st->recv[0], st->recv[1], st->has[0], st->has[1], st->stream);
+      st->recv[0], st->recv[1], st->has[0], st->has[1], st->stream,
+      st->quantized, st->scales);
   cuda_check(cudaGetLastError(), "halo_unpack_x");
   halo_pack_y_apply_device(
       w, st->ncmp, st->nz, st->nx, siz_iy, siz_iz, siz_icmp,
       st->nj1, st->nj2, st->send[2], st->send[3],
-      st->has[2], st->has[3], st->stream);
+      st->has[2], st->has[3], st->stream, st->quantized, st->scales);
   cuda_check(cudaGetLastError(), "halo_pack_y");
   cuda_check(cudaEventRecord(st->pack_done, st->stream),
              "record pack_done y");
@@ -446,12 +533,13 @@ void halo_mpi_finish(HaloMpiState* st, float* w) {
   }
   halo_unpack_y_apply_device(
       w, st->ncmp, st->nz, st->ny, st->nx, siz_iy, siz_iz, siz_icmp,
-      st->recv[2], st->recv[3], st->has[2], st->has[3], st->stream);
+      st->recv[2], st->recv[3], st->has[2], st->has[3], st->stream,
+      st->quantized, st->scales);
   cuda_check(cudaGetLastError(), "halo_unpack_y");
   halo_pack_z_apply_device(
       w, st->ncmp, st->ny, st->nx, siz_iy, siz_iz, siz_icmp,
       st->nk1, st->nk2, st->send[4], st->send[5],
-      st->has[4], st->has[5], st->stream);
+      st->has[4], st->has[5], st->stream, st->quantized, st->scales);
   cuda_check(cudaGetLastError(), "halo_pack_z");
   cuda_check(cudaEventRecord(st->pack_done, st->stream),
              "record pack_done z");
@@ -473,7 +561,8 @@ void halo_mpi_finish(HaloMpiState* st, float* w) {
   }
   halo_unpack_z_apply_device(
       w, st->ncmp, st->nz, st->ny, st->nx, siz_iy, siz_iz, siz_icmp,
-      st->recv[4], st->recv[5], st->has[4], st->has[5], st->stream);
+      st->recv[4], st->recv[5], st->has[4], st->has[5], st->stream,
+      st->quantized, st->scales);
   cuda_check(cudaGetLastError(), "halo_unpack_z");
   cuda_check(cudaEventRecord(st->unpack_done, st->stream),
              "record unpack_done");

@@ -518,10 +518,10 @@ __global__ void __launch_bounds__(256) all_finite_kernel(
     const void* data, int64_t n, int is_half, int* flag) {
   int64_t idx = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   const int64_t stride = static_cast<int64_t>(blockDim.x) * gridDim.x;
+  const __half* hp = static_cast<const __half*>(data);
   const float* fp = static_cast<const float*>(data);
-  (void)is_half;
   for (; idx < n; idx += stride) {
-    const float v = fp[idx];
+    const float v = is_half ? __half2float(hp[idx]) : fp[idx];
     if (!(v <= 3.402823e38f && v >= -3.402823e38f)) {
       atomicExch(flag, 1);
       return;
@@ -1418,7 +1418,8 @@ struct Simulation::Impl {
       halo_mpi_create(
           &halo_, ncmp, gd.nx, gd.ny, gd.nz,
           gd.ni1, gd.ni2, gd.nj1, gd.nj2, gd.nk1, gd.nk2,
-          neighbors, send_ptrs, recv_ptrs);
+          neighbors, send_ptrs, recv_ptrs,
+          lowmem_ ? 1 : 0, lowmem_ ? qscales_ : nullptr);
     }
 
     if (top_free_) {
