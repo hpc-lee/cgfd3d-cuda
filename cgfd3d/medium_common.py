@@ -1,8 +1,10 @@
 """Shared vectorized CPU-PyTorch helpers for 3D medium construction.
 
-The helpers cover coordinate/layout extraction, FP32 arithmetic rounding,
+This public module provides helpers shared by ``medium.py``,
+``medium_grid.py``, ``medium_layer.py`` and preprocessing tools:
+coordinate/layout extraction, FP32 arithmetic rounding and scalar operations,
 bilinear interpolation, layer-membership searches, Bond stiffness rotation,
-and elastic-parameter conversions shared by the medium modules.
+and elastic-parameter conversions.
 
 All array operations use FP32 operation ordering.  Expressions mixed with
 double literals are evaluated in float64 and rounded to float32 where the

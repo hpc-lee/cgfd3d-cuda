@@ -154,7 +154,7 @@ class TestMediaSolver(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ni, nj, nk = 7, 6, 5
             shape = (nk, nj, ni)
-            from cgfd3d._medium_common import bond_transform
+            from cgfd3d.medium_common import bond_transform
             from cgfd3d.numeric import f32
             c11, c13, c33 = f32(25.2e9), f32(10.9620e9), f32(18.0e9)
             c55, c66 = f32(5.12e9), f32(7.1680e9)

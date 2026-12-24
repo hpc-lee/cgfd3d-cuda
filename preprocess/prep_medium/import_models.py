@@ -11,7 +11,7 @@ from typing import Dict, Tuple
 
 import torch
 
-from cgfd3d._medium_common import bond_transform
+from cgfd3d.medium_common import bond_transform
 from cgfd3d.io.media import (
     ANISO_COMPONENT_NAMES,
     medium_component_names,

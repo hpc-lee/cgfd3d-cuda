@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Tuple
 
 import torch
 
-from ._medium_common import (
+from .medium_common import (
     F32,
     F64,
     FLT_MAX,

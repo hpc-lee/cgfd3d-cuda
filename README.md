@@ -534,6 +534,8 @@ cgfd3d/                    Python runtime package
   medium.py                medium container, code/import, viscoelastic GMB
   medium_grid.py           grid-medium loc/har/ari and stiffness conversion
   medium_layer.py          layer-medium loc/har/ari
+  medium_common.py         shared FP32 arithmetic, interpolation, Bond/VTI
+                           helpers for medium construction
   io/                      JSON, .md3grd/.md3lay, NetCDF I/O
   solver/                  setup, allocation, interface, state, time loop,
                            distribution, outputs, progress
