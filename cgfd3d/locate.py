@@ -288,9 +288,23 @@ def _coord2shift_sample(
                 lx = lx_axis[ii][None, None, :]
                 idx_cube = ii + jj * 2 + kk * 4
                 weight = (lx * ly) * lz
-                x_pt = x_pt + weight * points_x[idx_cube]
-                y_pt = y_pt + weight * points_y[idx_cube]
-                z_pt = z_pt + weight * points_z[idx_cube]
+                # The original GPU kernel contracts each weight*point
+                # accumulation as an FMA; emulate that single rounding.
+                x_pt = (
+                    weight.to(torch.float64)
+                    * points_x[idx_cube].to(torch.float64)
+                    + x_pt.to(torch.float64)
+                ).to(torch.float32)
+                y_pt = (
+                    weight.to(torch.float64)
+                    * points_y[idx_cube].to(torch.float64)
+                    + y_pt.to(torch.float64)
+                ).to(torch.float32)
+                z_pt = (
+                    weight.to(torch.float64)
+                    * points_z[idx_cube].to(torch.float64)
+                    + z_pt.to(torch.float64)
+                ).to(torch.float32)
 
     dx = sx - x_pt
     dy = sy - y_pt
@@ -557,15 +571,18 @@ def resolve_stations(
             if is_depth == 1:
                 gnk2 = float(gk0 + grid.nk - 1)
                 rz = _f32_t(f32(gnk2 - float(rz)))
-            rx = rx + _f32_t(grid.fdx_nghosts)
-            ry = ry + _f32_t(grid.fdy_nghosts)
-            rz = rz + _f32_t(grid.fdz_nghosts)
-            ix = int(float(rx))
-            iy = int(float(ry))
-            iz = int(float(rz))
-            rx_inc = rx - _f32_t(ix)
-            ry_inc = ry - _f32_t(iy)
-            rz_inc = rz - _f32_t(iz)
+            # Extract the integer part and fraction in physical index
+            # space before adding the ghost offset, matching the original
+            # FP32 station kernel.
+            ix_p = int(float(rx))
+            iy_p = int(float(ry))
+            iz_p = int(float(rz))
+            rx_inc = rx - _f32_t(ix_p)
+            ry_inc = ry - _f32_t(iy_p)
+            rz_inc = rz - _f32_t(iz_p)
+            ix = ix_p + int(grid.fdx_nghosts)
+            iy = iy_p + int(grid.fdy_nghosts)
+            iz = iz_p + int(grid.fdz_nghosts)
             if local_claim:
                 local_ix = ix - gi0
                 local_iy = iy - gj0
