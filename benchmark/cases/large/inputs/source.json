@@ -1,0 +1,32 @@
+{
+  "event": "evt_large",
+  "coordinate_type": "physical",
+  "mechanism": "moment",
+  "stf": {
+    "type": "analytic",
+    "length": 1.2
+  },
+  "sources": [
+    {
+      "x": 15000.0,
+      "y": 10000.0,
+      "z": -10000.0,
+      "tstart": 0.0,
+      "wavelet": {
+        "type": "ricker",
+        "coefficients": [
+          1.0,
+          0.4
+        ]
+      },
+      "moment": {
+        "xx": 100000000000000.0,
+        "yy": 200000000000000.0,
+        "zz": 300000000000000.0,
+        "xy": 40000000000000.0,
+        "xz": 50000000000000.0,
+        "yz": 60000000000000.0
+      }
+    }
+  ]
+}

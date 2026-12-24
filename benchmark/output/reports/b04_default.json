@@ -1,0 +1,701 @@
+{
+  "case": "b04",
+  "variant": "default",
+  "config": "benchmark/cases/b04/config.json",
+  "description": "Force + moment source with discrete STF samples",
+  "ours": {
+    "wall": 2.4543686788529158,
+    "gpu_peak_mib": 320,
+    "timing": {
+      "preprocess": 0.7617,
+      "solve": 0.0296,
+      "total": 0.7913
+    },
+    "log": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b04/ours_run.log",
+    "returncode": 0
+  },
+  "reference": {
+    "case": "b04",
+    "variant": "default",
+    "config": "benchmark/cases/b04/config.json",
+    "original_bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main",
+    "method": "linear superposition of force-only and moment-only runs",
+    "note": "legacy cmp_fi_mij=3 activates force only (else-if); this reference sums independent force-only and moment-only original runs for snapshots, stations and receiver lines",
+    "runs": {
+      "force": {
+        "wall_seconds": 1.4579127728939056,
+        "gpu_peak_mib": 274,
+        "orig_out": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b04/default/orig_work/orig_force/out"
+      },
+      "moment": {
+        "wall_seconds": 1.4679972305893898,
+        "gpu_peak_mib": 274,
+        "orig_out": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b04/default/orig_work/orig_moment/out"
+      }
+    },
+    "cuda_visible_devices": "1"
+  },
+  "comparison": {
+    "config": "benchmark/cases/b04/config.json",
+    "components": {
+      "snap.snap.Txx": {
+        "max_abs": 0.0390625,
+        "rel_max": 2.811032289765706e-07,
+        "max_ref": 112955.9765625,
+        "rel_trace": 3.4582056823160846e-07
+      },
+      "snap.snap.Txy": {
+        "max_abs": 0.0390625,
+        "rel_max": 3.123446085572428e-07,
+        "max_ref": 108211.4609375,
+        "rel_trace": 3.609830202972811e-07
+      },
+      "snap.snap.Txz": {
+        "max_abs": 0.078125,
+        "rel_max": 4.265611434022636e-07,
+        "max_ref": 140774.546875,
+        "rel_trace": 5.549653807045862e-07
+      },
+      "snap.snap.Tyy": {
+        "max_abs": 0.078125,
+        "rel_max": 3.2597167592991246e-07,
+        "max_ref": 215105.71875,
+        "rel_trace": 3.63193505286572e-07
+      },
+      "snap.snap.Tyz": {
+        "max_abs": 0.03125,
+        "rel_max": 1.2903165869164996e-07,
+        "max_ref": 155581.40625,
+        "rel_trace": 2.0085947770510013e-07
+      },
+      "snap.snap.Tzz": {
+        "max_abs": 0.09375,
+        "rel_max": 1.9474340803300978e-07,
+        "max_ref": 320236.1875,
+        "rel_trace": 2.927526733686211e-07
+      },
+      "snap.snap.Vx": {
+        "max_abs": 5.960464477539063e-08,
+        "rel_max": 3.2832856627615817e-07,
+        "max_ref": 0.1815396249294281,
+        "rel_trace": 3.2832856627615817e-07
+      },
+      "snap.snap.Vy": {
+        "max_abs": 7.450580596923828e-08,
+        "rel_max": 2.0615426556677043e-07,
+        "max_ref": 0.3614080250263214,
+        "rel_trace": 2.0615426556677043e-07
+      },
+      "snap.snap.Vz": {
+        "max_abs": 1.7881393432617188e-07,
+        "rel_max": 3.3105983509247497e-07,
+        "max_ref": 0.5401257276535034,
+        "rel_trace": 3.3105983509247497e-07
+      },
+      "sta.s1.Vx": {
+        "max_abs": 5.960464477539063e-08,
+        "rel_max": 3.2832856627615817e-07,
+        "max_ref": 0.16090206801891327,
+        "rel_trace": 3.704405139676911e-07
+      },
+      "sta.s1.Vy": {
+        "max_abs": 5.960464477539063e-08,
+        "rel_max": 1.6492341245341635e-07,
+        "max_ref": 0.3178638219833374,
+        "rel_trace": 1.8751629047773525e-07
+      },
+      "sta.s1.Vz": {
+        "max_abs": 8.940696716308594e-08,
+        "rel_max": 1.6552991754623748e-07,
+        "max_ref": 0.47526419162750244,
+        "rel_trace": 1.8812056270622716e-07
+      },
+      "sta.s1.Txx": {
+        "max_abs": 0.03125,
+        "rel_max": 2.2488258318125649e-07,
+        "max_ref": 138961.40625,
+        "rel_trace": 2.2488258318125649e-07
+      },
+      "sta.s1.Tyy": {
+        "max_abs": 0.0234375,
+        "rel_max": 9.779150277897373e-08,
+        "max_ref": 32863.32421875,
+        "rel_trace": 7.131810477842e-07
+      },
+      "sta.s1.Tzz": {
+        "max_abs": 0.029296875,
+        "rel_max": 6.085731501031556e-08,
+        "max_ref": 29110.455078125,
+        "rel_trace": 1.0064038820889161e-06
+      },
+      "sta.s1.Txy": {
+        "max_abs": 0.03125,
+        "rel_max": 2.498756868457942e-07,
+        "max_ref": 125062.1875,
+        "rel_trace": 2.498756868457942e-07
+      },
+      "sta.s1.Txz": {
+        "max_abs": 0.03125,
+        "rel_max": 1.7062445736090546e-07,
+        "max_ref": 183150.765625,
+        "rel_trace": 1.7062445736090546e-07
+      },
+      "sta.s1.Tyz": {
+        "max_abs": 0.0078125,
+        "rel_max": 3.225791467291249e-08,
+        "max_ref": 16143.287109375,
+        "rel_trace": 4.839472870096571e-07
+      },
+      "sta.s1.Exx": {
+        "max_abs": 3.637978807091713e-12,
+        "rel_max": 3.617043036572736e-07,
+        "max_ref": 1.0057880899694283e-05,
+        "rel_trace": 3.617043036572736e-07
+      },
+      "sta.s1.Eyy": {
+        "max_abs": 1.8189894035458565e-12,
+        "rel_max": 1.3446190798354804e-07,
+        "max_ref": 1.2163740166215575e-06,
+        "rel_trace": 1.495419483390516e-06
+      },
+      "sta.s1.Ezz": {
+        "max_abs": 2.2737367544323206e-12,
+        "rel_max": 7.710255744248472e-08,
+        "max_ref": 9.036347137225675e-07,
+        "rel_trace": 2.516212270183325e-06
+      },
+      "sta.s1.Exy": {
+        "max_abs": 2.7284841053187847e-12,
+        "rel_max": 2.618042290807949e-07,
+        "max_ref": 1.0421848855912685e-05,
+        "rel_trace": 2.618042290807949e-07
+      },
+      "sta.s1.Exz": {
+        "max_abs": 2.7284841053187847e-12,
+        "rel_max": 1.7876969267344593e-07,
+        "max_ref": 1.526256528450176e-05,
+        "rel_trace": 1.7876969267344593e-07
+      },
+      "sta.s1.Eyz": {
+        "max_abs": 6.821210263296962e-13,
+        "rel_max": 8.471535133658799e-08,
+        "max_ref": 1.3452738585328916e-06,
+        "rel_trace": 5.070499378272268e-07
+      },
+      "sta.s2.Vx": {
+        "max_abs": 2.2351741790771484e-08,
+        "rel_max": 1.231232123535593e-07,
+        "max_ref": 0.10149706900119781,
+        "rel_trace": 2.202205641081882e-07
+      },
+      "sta.s2.Vy": {
+        "max_abs": 2.9802322387695312e-08,
+        "rel_max": 8.246170622670818e-08,
+        "max_ref": 0.19989970326423645,
+        "rel_trace": 1.490863763229366e-07
+      },
+      "sta.s2.Vz": {
+        "max_abs": 4.470348358154297e-08,
+        "rel_max": 8.276495877311874e-08,
+        "max_ref": 0.3044590353965759,
+        "rel_trace": 1.4682922293080917e-07
+      },
+      "sta.s2.Txx": {
+        "max_abs": 0.0068359375,
+        "rel_max": 4.9193065070899854e-08,
+        "max_ref": 15546.8466796875,
+        "rel_trace": 4.396992934220797e-07
+      },
+      "sta.s2.Tyy": {
+        "max_abs": 0.03125,
+        "rel_max": 1.3038867037196497e-07,
+        "max_ref": 145423.84375,
+        "rel_trace": 2.148891075504941e-07
+      },
+      "sta.s2.Tzz": {
+        "max_abs": 0.03125,
+        "rel_max": 6.491446934433659e-08,
+        "max_ref": 315899.46875,
+        "rel_trace": 9.892387639540784e-08
+      },
+      "sta.s2.Txy": {
+        "max_abs": 0.01953125,
+        "rel_max": 1.561723042786214e-07,
+        "max_ref": 40322.56640625,
+        "rel_trace": 4.843751710449823e-07
+      },
+      "sta.s2.Txz": {
+        "max_abs": 0.00390625,
+        "rel_max": 2.1328057170113183e-08,
+        "max_ref": 49929.25,
+        "rel_trace": 7.823570352048148e-08
+      },
+      "sta.s2.Tyz": {
+        "max_abs": 0.015625,
+        "rel_max": 6.451582934582498e-08,
+        "max_ref": 21392.412109375,
+        "rel_trace": 7.303991677101484e-07
+      },
+      "sta.s2.Exx": {
+        "max_abs": 5.329070518200751e-13,
+        "rel_max": 5.2984028856045936e-08,
+        "max_ref": 1.1369073860123535e-07,
+        "rel_trace": 4.687339165674877e-06
+      },
+      "sta.s2.Eyy": {
+        "max_abs": 4.547473508864641e-12,
+        "rel_max": 3.3615476995887014e-07,
+        "max_ref": 1.3527916053135414e-05,
+        "rel_trace": 3.3615476995887014e-07
+      },
+      "sta.s2.Ezz": {
+        "max_abs": 5.4569682106375694e-12,
+        "rel_max": 1.8504613786196335e-07,
+        "max_ref": 2.491569466656074e-05,
+        "rel_trace": 2.1901730149074856e-07
+      },
+      "sta.s2.Exy": {
+        "max_abs": 1.5916157281026244e-12,
+        "rel_max": 1.5271913363046368e-07,
+        "max_ref": 3.3602138955757255e-06,
+        "rel_trace": 4.736650039446145e-07
+      },
+      "sta.s2.Exz": {
+        "max_abs": 4.547473508864641e-13,
+        "rel_max": 2.9794948778907655e-08,
+        "max_ref": 4.1607709135860205e-06,
+        "rel_trace": 1.0929401313626602e-07
+      },
+      "sta.s2.Eyz": {
+        "max_abs": 1.2505552149377763e-12,
+        "rel_max": 1.553114774504113e-07,
+        "max_ref": 1.7827010196924675e-06,
+        "rel_trace": 7.014946427491855e-07
+      },
+      "sta.s3.Vx": {
+        "max_abs": 2.2351741790771484e-08,
+        "rel_max": 1.231232123535593e-07,
+        "max_ref": 0.12380770593881607,
+        "rel_trace": 1.8053594985289028e-07
+      },
+      "sta.s3.Vy": {
+        "max_abs": 2.9802322387695312e-08,
+        "rel_max": 8.246170622670818e-08,
+        "max_ref": 0.25471365451812744,
+        "rel_trace": 1.1700323818161991e-07
+      },
+      "sta.s3.Vz": {
+        "max_abs": 8.940696716308594e-08,
+        "rel_max": 1.6552991754623748e-07,
+        "max_ref": 0.38540762662887573,
+        "rel_trace": 2.3198027487188117e-07
+      },
+      "sta.s3.Txx": {
+        "max_abs": 0.015625,
+        "rel_max": 1.1244129159062824e-07,
+        "max_ref": 46335.6640625,
+        "rel_trace": 3.37213252818049e-07
+      },
+      "sta.s3.Tyy": {
+        "max_abs": 0.012054443359375,
+        "rel_max": 5.0296410934498206e-08,
+        "max_ref": 638.8328247070312,
+        "rel_trace": 1.8869480235150984e-05
+      },
+      "sta.s3.Tzz": {
+        "max_abs": 0.0625,
+        "rel_max": 1.2982893868867318e-07,
+        "max_ref": 384604.09375,
+        "rel_trace": 1.625047705306699e-07
+      },
+      "sta.s3.Txy": {
+        "max_abs": 0.015625,
+        "rel_max": 1.249378434228971e-07,
+        "max_ref": 81973.8359375,
+        "rel_trace": 1.906095990422249e-07
+      },
+      "sta.s3.Txz": {
+        "max_abs": 0.0390625,
+        "rel_max": 2.132805717011318e-07,
+        "max_ref": 54345.18359375,
+        "rel_trace": 7.187849486719262e-07
+      },
+      "sta.s3.Tyz": {
+        "max_abs": 0.0078125,
+        "rel_max": 3.225791467291249e-08,
+        "max_ref": 96623.0234375,
+        "rel_trace": 8.085547028088462e-08
+      },
+      "sta.s3.Exx": {
+        "max_abs": 2.2737367544323206e-12,
+        "rel_max": 2.26065189785796e-07,
+        "max_ref": 6.421876150852768e-06,
+        "rel_trace": 3.540611343198185e-07
+      },
+      "sta.s3.Eyy": {
+        "max_abs": 1.3642420526593924e-12,
+        "rel_max": 1.0084643098766104e-07,
+        "max_ref": 2.5833312520262552e-06,
+        "rel_trace": 5.280941232717789e-07
+      },
+      "sta.s3.Ezz": {
+        "max_abs": 7.275957614183426e-12,
+        "rel_max": 2.4672818381595114e-07,
+        "max_ref": 2.948977089545224e-05,
+        "rel_trace": 2.4672818381595114e-07
+      },
+      "sta.s3.Exy": {
+        "max_abs": 1.3642420526593924e-12,
+        "rel_max": 1.3090211454039744e-07,
+        "max_ref": 6.8311528593767434e-06,
+        "rel_trace": 1.9970890430109073e-07
+      },
+      "sta.s3.Exz": {
+        "max_abs": 3.183231456205249e-12,
+        "rel_max": 2.085646414523536e-07,
+        "max_ref": 4.528765202849172e-06,
+        "rel_trace": 7.028916964391507e-07
+      },
+      "sta.s3.Eyz": {
+        "max_abs": 6.821210263296962e-13,
+        "rel_max": 8.471535133658799e-08,
+        "max_ref": 8.051917575357947e-06,
+        "rel_trace": 8.471535133658799e-08
+      },
+      "line.line1.0.Vx": {
+        "max_abs": 1.4901161193847656e-08,
+        "rel_max": 8.208214156903954e-08,
+        "max_ref": 0.05837619677186012,
+        "rel_trace": 2.552609114307814e-07
+      },
+      "line.line1.0.Vy": {
+        "max_abs": 1.4901161193847656e-08,
+        "rel_max": 4.123085311335409e-08,
+        "max_ref": 0.11997893452644348,
+        "rel_trace": 1.241981457216844e-07
+      },
+      "line.line1.0.Vz": {
+        "max_abs": 1.4901161193847656e-08,
+        "rel_max": 2.7588319591039577e-08,
+        "max_ref": 0.18007436394691467,
+        "rel_trace": 8.27500420783964e-08
+      },
+      "line.line1.0.Txx": {
+        "max_abs": 0.0234375,
+        "rel_max": 1.6866193738594237e-07,
+        "max_ref": 90341.2578125,
+        "rel_trace": 2.594329608366056e-07
+      },
+      "line.line1.0.Tyy": {
+        "max_abs": 0.01171875,
+        "rel_max": 4.8895751389486865e-08,
+        "max_ref": 52926.0,
+        "rel_trace": 2.2141763972338738e-07
+      },
+      "line.line1.0.Tzz": {
+        "max_abs": 0.03125,
+        "rel_max": 6.491446934433659e-08,
+        "max_ref": 179985.125,
+        "rel_trace": 1.7362545932615265e-07
+      },
+      "line.line1.0.Txy": {
+        "max_abs": 0.03125,
+        "rel_max": 2.498756868457942e-07,
+        "max_ref": 107556.2109375,
+        "rel_trace": 2.905457502417885e-07
+      },
+      "line.line1.0.Txz": {
+        "max_abs": 0.0390625,
+        "rel_max": 2.132805717011318e-07,
+        "max_ref": 111999.6015625,
+        "rel_trace": 3.487735621827338e-07
+      },
+      "line.line1.0.Tyz": {
+        "max_abs": 0.005859375,
+        "rel_max": 2.4193436004684364e-08,
+        "max_ref": 17016.49609375,
+        "rel_trace": 3.443349892785562e-07
+      },
+      "line.line1.1.Vx": {
+        "max_abs": 2.9802322387695312e-08,
+        "rel_max": 1.6416428313807908e-07,
+        "max_ref": 0.13682666420936584,
+        "rel_trace": 2.1781077949903956e-07
+      },
+      "line.line1.1.Vy": {
+        "max_abs": 5.960464477539063e-08,
+        "rel_max": 1.6492341245341635e-07,
+        "max_ref": 0.28891488909721375,
+        "rel_trace": 2.063052027593321e-07
+      },
+      "line.line1.1.Vz": {
+        "max_abs": 1.1920928955078125e-07,
+        "rel_max": 2.2070655672831662e-07,
+        "max_ref": 0.4342883825302124,
+        "rel_trace": 2.7449338814051316e-07
+      },
+      "line.line1.1.Txx": {
+        "max_abs": 0.0478515625,
+        "rel_max": 3.44351455496299e-07,
+        "max_ref": 12014.9111328125,
+        "rel_trace": 3.982681350785714e-06
+      },
+      "line.line1.1.Tyy": {
+        "max_abs": 0.046875,
+        "rel_max": 1.9558300555794746e-07,
+        "max_ref": 189292.34375,
+        "rel_trace": 2.476328364442896e-07
+      },
+      "line.line1.1.Tzz": {
+        "max_abs": 0.125,
+        "rel_max": 2.5965787737734636e-07,
+        "max_ref": 481402.6875,
+        "rel_trace": 2.5965787737734636e-07
+      },
+      "line.line1.1.Txy": {
+        "max_abs": 0.03515625,
+        "rel_max": 2.8111014770151847e-07,
+        "max_ref": 34455.23828125,
+        "rel_trace": 1.020345577442472e-06
+      },
+      "line.line1.1.Txz": {
+        "max_abs": 0.01171875,
+        "rel_max": 6.398417151033955e-08,
+        "max_ref": 31620.66796875,
+        "rel_trace": 3.706041254910041e-07
+      },
+      "line.line1.1.Tyz": {
+        "max_abs": 0.0234375,
+        "rel_max": 9.677374401873746e-08,
+        "max_ref": 242188.625,
+        "rel_trace": 9.677374401873746e-08
+      },
+      "line.line1.2.Vx": {
+        "max_abs": 7.450580596923828e-09,
+        "rel_max": 4.104107078451977e-08,
+        "max_ref": 0.06425107270479202,
+        "rel_trace": 1.159604078698618e-07
+      },
+      "line.line1.2.Vy": {
+        "max_abs": 1.4901161193847656e-08,
+        "rel_max": 4.123085311335409e-08,
+        "max_ref": 0.13245852291584015,
+        "rel_trace": 1.1249680930924597e-07
+      },
+      "line.line1.2.Vz": {
+        "max_abs": 5.960464477539063e-08,
+        "rel_max": 1.1035327836415831e-07,
+        "max_ref": 0.18814711272716522,
+        "rel_trace": 3.16798083751751e-07
+      },
+      "line.line1.2.Txx": {
+        "max_abs": 0.01171875,
+        "rel_max": 8.433096869297119e-08,
+        "max_ref": 72911.8515625,
+        "rel_trace": 1.6072489929781436e-07
+      },
+      "line.line1.2.Tyy": {
+        "max_abs": 0.03125,
+        "rel_max": 1.3038867037196497e-07,
+        "max_ref": 239668.0625,
+        "rel_trace": 1.3038867037196497e-07
+      },
+      "line.line1.2.Tzz": {
+        "max_abs": 0.03125,
+        "rel_max": 6.491446934433659e-08,
+        "max_ref": 223943.640625,
+        "rel_trace": 1.395440384588952e-07
+      },
+      "line.line1.2.Txy": {
+        "max_abs": 0.01953125,
+        "rel_max": 1.561723042786214e-07,
+        "max_ref": 77626.46875,
+        "rel_trace": 2.516055453057048e-07
+      },
+      "line.line1.2.Txz": {
+        "max_abs": 0.01171875,
+        "rel_max": 6.398417151033955e-08,
+        "max_ref": 72770.65625,
+        "rel_trace": 1.6103675030414474e-07
+      },
+      "line.line1.2.Tyz": {
+        "max_abs": 0.03125,
+        "rel_max": 1.2903165869164996e-07,
+        "max_ref": 204860.0,
+        "rel_trace": 1.5254320023430636e-07
+      },
+      "line.line1.3.Vx": {
+        "max_abs": 9.313225746154785e-10,
+        "rel_max": 5.130133848064971e-09,
+        "max_ref": 0.006387087516486645,
+        "rel_trace": 1.458133417166284e-07
+      },
+      "line.line1.3.Vy": {
+        "max_abs": 2.7939677238464355e-09,
+        "rel_max": 7.730784958753892e-09,
+        "max_ref": 0.012449844740331173,
+        "rel_trace": 2.244178768587691e-07
+      },
+      "line.line1.3.Vz": {
+        "max_abs": 1.862645149230957e-09,
+        "rel_max": 3.448539948879947e-09,
+        "max_ref": 0.015311633236706257,
+        "rel_trace": 1.2164901813123872e-07
+      },
+      "line.line1.3.Txx": {
+        "max_abs": 0.001953125,
+        "rel_max": 1.405516144882853e-08,
+        "max_ref": 13351.841796875,
+        "rel_trace": 1.4628131681856276e-07
+      },
+      "line.line1.3.Tyy": {
+        "max_abs": 0.001953125,
+        "rel_max": 8.149291898247811e-09,
+        "max_ref": 33454.34765625,
+        "rel_trace": 5.8381798983759703e-08
+      },
+      "line.line1.3.Tzz": {
+        "max_abs": 0.001953125,
+        "rel_max": 4.057154334021037e-09,
+        "max_ref": 18954.791015625,
+        "rel_trace": 1.0304123102122206e-07
+      },
+      "line.line1.3.Txy": {
+        "max_abs": 0.001953125,
+        "rel_max": 1.5617230427862137e-08,
+        "max_ref": 15346.892578125,
+        "rel_trace": 1.272651769768641e-07
+      },
+      "line.line1.3.Txz": {
+        "max_abs": 0.00146484375,
+        "rel_max": 7.998021438792443e-09,
+        "max_ref": 13392.970703125,
+        "rel_trace": 1.0937407259900943e-07
+      },
+      "line.line1.3.Tyz": {
+        "max_abs": 0.005859375,
+        "rel_max": 2.4193436004684364e-08,
+        "max_ref": 24252.6875,
+        "rel_trace": 2.4159693642199446e-07
+      }
+    },
+    "info": {
+      "snapshots": {
+        "snap": {
+          "orig_vars": [
+            "Txx",
+            "Txy",
+            "Txz",
+            "Tyy",
+            "Tyz",
+            "Tzz",
+            "Vx",
+            "Vy",
+            "Vz",
+            "time"
+          ],
+          "our_vars": [
+            "Txx",
+            "Txy",
+            "Txz",
+            "Tyy",
+            "Tyz",
+            "Tzz",
+            "Vx",
+            "Vy",
+            "Vz",
+            "time"
+          ],
+          "frames": 4
+        }
+      },
+      "stations": {
+        "s1": {
+          "compared_vars": 15,
+          "vars": [
+            "Vx",
+            "Vy",
+            "Vz",
+            "Txx",
+            "Tyy",
+            "Tzz",
+            "Txy",
+            "Txz",
+            "Tyz",
+            "Exx",
+            "Eyy",
+            "Ezz",
+            "Exy",
+            "Exz",
+            "Eyz"
+          ]
+        },
+        "s2": {
+          "compared_vars": 15,
+          "vars": [
+            "Vx",
+            "Vy",
+            "Vz",
+            "Txx",
+            "Tyy",
+            "Tzz",
+            "Txy",
+            "Txz",
+            "Tyz",
+            "Exx",
+            "Eyy",
+            "Ezz",
+            "Exy",
+            "Exz",
+            "Eyz"
+          ]
+        },
+        "s3": {
+          "compared_vars": 15,
+          "vars": [
+            "Vx",
+            "Vy",
+            "Vz",
+            "Txx",
+            "Tyy",
+            "Tzz",
+            "Txy",
+            "Txz",
+            "Tyz",
+            "Exx",
+            "Eyy",
+            "Ezz",
+            "Exy",
+            "Exz",
+            "Eyz"
+          ]
+        }
+      },
+      "lines": {
+        "line1": {
+          "records": 4,
+          "vars": [
+            "Vx",
+            "Vy",
+            "Vz",
+            "Txx",
+            "Tyy",
+            "Tzz",
+            "Txy",
+            "Txz",
+            "Tyz"
+          ]
+        }
+      }
+    },
+    "errors": [],
+    "max_rel": 4.265611434022636e-07,
+    "max_trace_rel": 1.8869480235150984e-05,
+    "max_abs": 0.125,
+    "n_components": 90,
+    "target": 5e-05,
+    "limit": 0.0001,
+    "target_met": true,
+    "status": "pass"
+  }
+}

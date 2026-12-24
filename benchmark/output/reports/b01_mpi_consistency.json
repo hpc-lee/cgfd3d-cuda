@@ -1,0 +1,289 @@
+{
+  "case": "b01",
+  "process_grid": [
+    2,
+    2,
+    1
+  ],
+  "ranks": 4,
+  "bitwise_equal": true,
+  "serial": {
+    "wall": 2.350473824888468,
+    "gpu_peak_mib": 320,
+    "timing": {
+      "preprocess": 0.5575,
+      "solve": 0.0268,
+      "total": 0.5842
+    },
+    "log": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b01/ours_run.log",
+    "returncode": 0
+  },
+  "mpi_wall": 4.149702662602067,
+  "mpi_log": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b01_mpi/mpi_run.log",
+  "comparison": {
+    "snap.nc": {
+      "equal": true,
+      "max_abs": 0.0,
+      "variables": {
+        "Txx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Txy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Txz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Tyy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Tyz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Tzz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Vx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Vy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Vz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "time": {
+          "equal": true,
+          "max_abs": 0.0
+        }
+      },
+      "missing_a": [],
+      "missing_b": []
+    },
+    "evt_b01.stations.nc": {
+      "equal": true,
+      "max_abs": 0.0,
+      "variables": {
+        "Exx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Exy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Exz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Eyy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Eyz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Ezz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Txx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Txy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Txz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Tyy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Tyz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Tzz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Vx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Vy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Vz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "time": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "x": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "y": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "z": {
+          "equal": true,
+          "max_abs": 0.0
+        }
+      },
+      "missing_a": [],
+      "missing_b": []
+    },
+    "evt_b01.line1.nc": {
+      "equal": true,
+      "max_abs": 0.0,
+      "variables": {
+        "Txx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Txy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Txz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Tyy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Tyz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Tzz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Vx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Vy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "Vz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "seq": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "time": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "x": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "y": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "z": {
+          "equal": true,
+          "max_abs": 0.0
+        }
+      },
+      "missing_a": [],
+      "missing_b": []
+    },
+    "PG_V_A_D_px0_py0_pz0.nc": {
+      "equal": true,
+      "max_abs": 0.0,
+      "variables": {
+        "PGA": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGAh": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGAx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGAy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGAz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGD": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGDh": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGDx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGDy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGDz": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGV": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGVh": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGVx": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGVy": {
+          "equal": true,
+          "max_abs": 0.0
+        },
+        "PGVz": {
+          "equal": true,
+          "max_abs": 0.0
+        }
+      },
+      "missing_a": [],
+      "missing_b": []
+    }
+  }
+}

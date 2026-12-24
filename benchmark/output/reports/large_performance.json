@@ -1,0 +1,38 @@
+{
+  "case": "large",
+  "variant": "default",
+  "config": "benchmark/cases/large/config.json",
+  "grid": [
+    300,
+    200,
+    200
+  ],
+  "steps": 100,
+  "dt": 0.025,
+  "medium": {
+    "type": "elastic_iso",
+    "input": "code"
+  },
+  "ours": {
+    "wall": 12.02060428634286,
+    "gpu_peak_mib": 3528,
+    "timing": {
+      "preprocess": 1.5865,
+      "solve": 8.6278,
+      "total": 10.2143
+    },
+    "log": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/large/ours_run.log",
+    "returncode": 0
+  },
+  "original": {
+    "wall": 10.0217828117311,
+    "gpu_peak_mib": 3544,
+    "timeloop": 7.0,
+    "log": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/large/default/orig_work/orig_run.log",
+    "orig_out": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/large/default/orig_work/out",
+    "orig_config": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/large/default/orig_work/orig_config.json",
+    "bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main"
+  },
+  "speedup_wall": 0.8337170555657748,
+  "speedup_solve": 1.1615687442605414
+}

@@ -1,0 +1,21 @@
+{
+  "case": "b04",
+  "variant": "default",
+  "config": "benchmark/cases/b04/config.json",
+  "original_bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main",
+  "method": "linear superposition of force-only and moment-only runs",
+  "note": "legacy cmp_fi_mij=3 activates force only (else-if); this reference sums independent force-only and moment-only original runs for snapshots, stations and receiver lines",
+  "runs": {
+    "force": {
+      "wall_seconds": 1.4579127728939056,
+      "gpu_peak_mib": 274,
+      "orig_out": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b04/default/orig_work/orig_force/out"
+    },
+    "moment": {
+      "wall_seconds": 1.4679972305893898,
+      "gpu_peak_mib": 274,
+      "orig_out": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b04/default/orig_work/orig_moment/out"
+    }
+  },
+  "cuda_visible_devices": "1"
+}

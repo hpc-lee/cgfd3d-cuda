@@ -1,0 +1,363 @@
+{
+  "case": "b06",
+  "variant": "acoustic",
+  "config": "benchmark/cases/b06/config_acoustic.json",
+  "description": "Imported acoustic-isotropic medium block",
+  "ours": {
+    "wall": 2.2182707395404577,
+    "gpu_peak_mib": 320,
+    "timing": {
+      "preprocess": 0.5644,
+      "solve": 0.0165,
+      "total": 0.5809
+    },
+    "log": "/data/lihl/code/cgfd3d-cuda/benchmark/output/run/b06/acoustic/ours_run.log",
+    "returncode": 0
+  },
+  "reference": {
+    "case": "b06",
+    "variant": "acoustic",
+    "config": "benchmark/cases/b06/config_acoustic.json",
+    "original_bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main",
+    "command": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main /data/lihl/code/cgfd3d-cuda/benchmark/output/run/b06/acoustic/orig_work/orig_config.json 0",
+    "cuda_visible_devices": "1",
+    "wall_seconds": 1.3976408671587706,
+    "gpu_peak_mib": 274
+  },
+  "comparison": {
+    "config": "benchmark/cases/b06/config_acoustic.json",
+    "components": {
+      "snap.snap.Tii": {
+        "max_abs": 1.430511474609375e-06,
+        "rel_max": 2.384821280300844e-07,
+        "max_ref": 5.998401165008545,
+        "rel_trace": 2.384821280300844e-07
+      },
+      "snap.snap.Vx": {
+        "max_abs": 4.263256414560601e-14,
+        "rel_max": 1.8038843402274988e-07,
+        "max_ref": 1.64682660397375e-07,
+        "rel_trace": 2.5887706721967413e-07
+      },
+      "snap.snap.Vy": {
+        "max_abs": 4.263256414560601e-14,
+        "rel_max": 1.7400586678180442e-07,
+        "max_ref": 1.5821360932477546e-07,
+        "rel_trace": 2.694620540391778e-07
+      },
+      "snap.snap.Vz": {
+        "max_abs": 3.552713678800501e-14,
+        "rel_max": 1.848252687784506e-07,
+        "max_ref": 1.6510205114173004e-07,
+        "rel_trace": 2.1518289168622822e-07
+      },
+      "sta.s1.Vx": {
+        "max_abs": 2.842170943040401e-14,
+        "rel_max": 1.2025895601516657e-07,
+        "max_ref": 2.3633756995877775e-07,
+        "rel_trace": 1.2025895601516657e-07
+      },
+      "sta.s1.Vy": {
+        "max_abs": 6.381017676054812e-15,
+        "rel_max": 2.604428173449124e-08,
+        "max_ref": 2.674589369422442e-11,
+        "rel_trace": 0.00023857934040292494
+      },
+      "sta.s1.Vz": {
+        "max_abs": 8.881784197001252e-15,
+        "rel_max": 4.620631719461265e-08,
+        "max_ref": 2.5683171145374217e-08,
+        "rel_trace": 3.458211661919695e-07
+      },
+      "sta.s1.P": {
+        "max_abs": 4.76837158203125e-07,
+        "rel_max": 6.600563780554752e-08,
+        "max_ref": 4.167261123657227,
+        "rel_trace": 1.1442459304893483e-07
+      },
+      "sta.s2.Vx": {
+        "max_abs": 3.552713678800501e-14,
+        "rel_max": 1.5032369501895823e-07,
+        "max_ref": 5.827600801922017e-08,
+        "rel_trace": 6.096357316768799e-07
+      },
+      "sta.s2.Vy": {
+        "max_abs": 2.842170943040401e-14,
+        "rel_max": 1.1600391118786961e-07,
+        "max_ref": 1.7447484879085096e-07,
+        "rel_trace": 1.6289860474087068e-07
+      },
+      "sta.s2.Vz": {
+        "max_abs": 2.842170943040401e-14,
+        "rel_max": 1.478602150227605e-07,
+        "max_ref": 1.413257137983237e-07,
+        "rel_trace": 2.011078427734863e-07
+      },
+      "sta.s2.P": {
+        "max_abs": 4.76837158203125e-07,
+        "rel_max": 6.600563780554752e-08,
+        "max_ref": 3.4109222888946533,
+        "rel_trace": 1.3979713338988127e-07
+      },
+      "sta.s3.Vx": {
+        "max_abs": 1.4210854715202004e-14,
+        "rel_max": 6.012947800758328e-08,
+        "max_ref": 1.4675556769816467e-07,
+        "rel_trace": 9.683349625569078e-08
+      },
+      "sta.s3.Vy": {
+        "max_abs": 1.9439744952665095e-15,
+        "rel_max": 7.934380064386376e-09,
+        "max_ref": 2.6648579176669074e-11,
+        "rel_trace": 7.294852316060686e-05
+      },
+      "sta.s3.Vz": {
+        "max_abs": 1.4210854715202004e-14,
+        "rel_max": 7.393010751138025e-08,
+        "max_ref": 1.92220127814835e-07,
+        "rel_trace": 7.393010751138025e-08
+      },
+      "sta.s3.P": {
+        "max_abs": 2.9802322387695312e-08,
+        "rel_max": 4.12535236284672e-09,
+        "max_ref": 4.161883354187012,
+        "rel_trace": 7.160777910248987e-09
+      },
+      "line.line1.0.Vx": {
+        "max_abs": 4.263256414560601e-14,
+        "rel_max": 1.8038843402274988e-07,
+        "max_ref": 1.7961791343168443e-07,
+        "rel_trace": 2.3735140516383299e-07
+      },
+      "line.line1.0.Vy": {
+        "max_abs": 4.107825191113079e-15,
+        "rel_max": 1.676619028887178e-08,
+        "max_ref": 4.572710265993152e-11,
+        "rel_trace": 8.983348937855559e-05
+      },
+      "line.line1.0.Vz": {
+        "max_abs": 1.4210854715202004e-14,
+        "rel_max": 7.393010751138025e-08,
+        "max_ref": 1.7975357025079575e-07,
+        "rel_trace": 7.90574267613975e-08
+      },
+      "line.line1.0.P": {
+        "max_abs": 4.76837158203125e-07,
+        "rel_max": 6.600563780554752e-08,
+        "max_ref": 7.224188327789307,
+        "rel_trace": 6.600563780554752e-08
+      },
+      "line.line1.1.Vx": {
+        "max_abs": 4.263256414560601e-14,
+        "rel_max": 1.8038843402274988e-07,
+        "max_ref": 1.1658552523385879e-07,
+        "rel_trace": 3.656763055284041e-07
+      },
+      "line.line1.1.Vy": {
+        "max_abs": 2.842170943040401e-14,
+        "rel_max": 1.1600391118786961e-07,
+        "max_ref": 2.450064755521453e-07,
+        "rel_trace": 1.1600391118786961e-07
+      },
+      "line.line1.1.Vz": {
+        "max_abs": 4.973799150320701e-14,
+        "rel_max": 2.587553762898309e-07,
+        "max_ref": 1.1664901222729895e-07,
+        "rel_trace": 4.2639016442152955e-07
+      },
+      "line.line1.1.P": {
+        "max_abs": 7.152557373046875e-07,
+        "rel_max": 9.900845670832128e-08,
+        "max_ref": 4.745003700256348,
+        "rel_trace": 1.5073871012282792e-07
+      },
+      "line.line1.2.Vx": {
+        "max_abs": 2.842170943040401e-14,
+        "rel_max": 1.2025895601516657e-07,
+        "max_ref": 4.638971873305309e-08,
+        "rel_trace": 6.126725965715608e-07
+      },
+      "line.line1.2.Vy": {
+        "max_abs": 7.105427357601002e-15,
+        "rel_max": 2.9000977796967403e-08,
+        "max_ref": 6.474302693959544e-08,
+        "rel_trace": 1.0974814885053631e-07
+      },
+      "line.line1.2.Vz": {
+        "max_abs": 3.552713678800501e-15,
+        "rel_max": 1.8482526877845063e-08,
+        "max_ref": 1.382799119653555e-08,
+        "rel_trace": 2.569218933036777e-07
+      },
+      "line.line1.2.P": {
+        "max_abs": 5.960464477539063e-08,
+        "rel_max": 8.25070472569344e-09,
+        "max_ref": 0.6123986840248108,
+        "rel_trace": 9.732980545231837e-08
+      }
+    },
+    "info": {
+      "snapshots": {
+        "snap": {
+          "orig_vars": [
+            "Tii",
+            "Vx",
+            "Vy",
+            "Vz",
+            "time"
+          ],
+          "our_vars": [
+            "Tii",
+            "Vx",
+            "Vy",
+            "Vz",
+            "time"
+          ],
+          "frames": 4
+        }
+      },
+      "stations": {
+        "s1": {
+          "compared_vars": 4,
+          "vars": [
+            "Vx",
+            "Vy",
+            "Vz",
+            "P"
+          ]
+        },
+        "s2": {
+          "compared_vars": 4,
+          "vars": [
+            "Vx",
+            "Vy",
+            "Vz",
+            "P"
+          ]
+        },
+        "s3": {
+          "compared_vars": 4,
+          "vars": [
+            "Vx",
+            "Vy",
+            "Vz",
+            "P"
+          ]
+        }
+      },
+      "lines": {
+        "line1": {
+          "records": 3,
+          "vars": [
+            "Vx",
+            "Vy",
+            "Vz",
+            "P"
+          ]
+        }
+      },
+      "pgvad_note": "reported separately: legacy PGVAD includes one extra post-step advance (nt_total = steps + 1)"
+    },
+    "errors": [],
+    "pgvad_components": {
+      "PGA": {
+        "max_abs": 1.6508568023709813e-07,
+        "rel_max": 0.11831488577156007,
+        "max_ref": 1.395307776874688e-06,
+        "rel_trace": 0.11831488577156007
+      },
+      "PGAh": {
+        "max_abs": 0.0,
+        "rel_max": 0.0,
+        "max_ref": 0.0,
+        "rel_trace": 0.0
+      },
+      "PGAx": {
+        "max_abs": 0.0,
+        "rel_max": 0.0,
+        "max_ref": 0.0,
+        "rel_trace": 0.0
+      },
+      "PGAy": {
+        "max_abs": 0.0,
+        "rel_max": 0.0,
+        "max_ref": 0.0,
+        "rel_trace": 0.0
+      },
+      "PGAz": {
+        "max_abs": 1.6508568023709813e-07,
+        "rel_max": 0.11831488577156007,
+        "max_ref": 1.395307776874688e-06,
+        "rel_trace": 0.11831488577156007
+      },
+      "PGD": {
+        "max_abs": 9.980138243603776e-12,
+        "rel_max": 0.16277356270053306,
+        "max_ref": 6.13130171633891e-11,
+        "rel_trace": 0.16277356270053306
+      },
+      "PGDh": {
+        "max_abs": 0.0,
+        "rel_max": 0.0,
+        "max_ref": 0.0,
+        "rel_trace": 0.0
+      },
+      "PGDx": {
+        "max_abs": 0.0,
+        "rel_max": 0.0,
+        "max_ref": 0.0,
+        "rel_trace": 0.0
+      },
+      "PGDy": {
+        "max_abs": 0.0,
+        "rel_max": 0.0,
+        "max_ref": 0.0,
+        "rel_trace": 0.0
+      },
+      "PGDz": {
+        "max_abs": 9.980138243603776e-12,
+        "rel_max": 0.16277356270053306,
+        "max_ref": 6.13130171633891e-11,
+        "rel_trace": 0.16277356270053306
+      },
+      "PGV": {
+        "max_abs": 1.3953078692452436e-09,
+        "rel_max": 0.1306750810118342,
+        "max_ref": 1.0677688955240683e-08,
+        "rel_trace": 0.1306750810118342
+      },
+      "PGVh": {
+        "max_abs": 0.0,
+        "rel_max": 0.0,
+        "max_ref": 0.0,
+        "rel_trace": 0.0
+      },
+      "PGVx": {
+        "max_abs": 0.0,
+        "rel_max": 0.0,
+        "max_ref": 0.0,
+        "rel_trace": 0.0
+      },
+      "PGVy": {
+        "max_abs": 0.0,
+        "rel_max": 0.0,
+        "max_ref": 0.0,
+        "rel_trace": 0.0
+      },
+      "PGVz": {
+        "max_abs": 1.3953078692452436e-09,
+        "rel_max": 0.1306750810118342,
+        "max_ref": 1.0677688955240683e-08,
+        "rel_trace": 0.1306750810118342
+      }
+    },
+    "max_rel": 2.587553762898309e-07,
+    "max_trace_rel": 0.00023857934040292494,
+    "max_abs": 1.430511474609375e-06,
+    "n_components": 28,
+    "target": 5e-05,
+    "limit": 0.0001,
+    "target_met": true,
+    "status": "pass"
+  }
+}

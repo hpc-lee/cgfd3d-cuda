@@ -1,0 +1,10 @@
+{
+  "case": "b01",
+  "variant": "default",
+  "config": "benchmark/cases/b01/config.json",
+  "original_bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main",
+  "command": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main /data/lihl/code/cgfd3d-cuda/benchmark/output/run/b01/default/orig_work/orig_config.json 0",
+  "cuda_visible_devices": "1",
+  "wall_seconds": 1.4722994472831488,
+  "gpu_peak_mib": 274
+}

@@ -3,5 +3,5 @@ build/
 *.pyd
 __pycache__/
 *.pyc
-output/
-benchmark/output/
+/output/
+benchmark/output/run/

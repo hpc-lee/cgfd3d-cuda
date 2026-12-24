@@ -1,0 +1,10 @@
+{
+  "case": "b05",
+  "variant": "ari",
+  "config": "benchmark/cases/b05/config_ari.json",
+  "original_bin": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main",
+  "command": "/home/lihl/.hermes/cache/scratch/cgfd3d_orig/main /data/lihl/code/cgfd3d-cuda/benchmark/output/run/b05/ari/orig_work/orig_config.json 0",
+  "cuda_visible_devices": "1",
+  "wall_seconds": 1.5412012748420238,
+  "gpu_peak_mib": 274
+}

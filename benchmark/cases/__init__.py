@@ -1,0 +1,1 @@
+"""Benchmark case input generators."""
