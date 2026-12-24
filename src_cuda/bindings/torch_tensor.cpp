@@ -4,8 +4,9 @@
 
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
-namespace cgfd2d {
+namespace cgfd3d {
 namespace bindings {
 
 namespace {
@@ -21,7 +22,15 @@ py::object vec_to_tensor(const std::vector<float>& data,
   int64_t expected = 1;
   for (int64_t d : shape) expected *= d;
   if (expected != static_cast<int64_t>(data.size())) {
-    throw std::runtime_error("vec_to_tensor: data/shape size mismatch");
+    std::string shp = "[";
+    for (size_t i = 0; i < shape.size(); ++i) {
+      if (i) shp += ",";
+      shp += std::to_string(shape[i]);
+    }
+    shp += "]";
+    throw std::runtime_error(
+        "vec_to_tensor: data/shape size mismatch: data=" +
+        std::to_string(data.size()) + ", shape=" + shp);
   }
   py::array_t<float> arr(shape);
   if (!data.empty()) {
@@ -31,4 +40,4 @@ py::object vec_to_tensor(const std::vector<float>& data,
 }
 
 } // namespace bindings
-} // namespace cgfd2d
+} // namespace cgfd3d

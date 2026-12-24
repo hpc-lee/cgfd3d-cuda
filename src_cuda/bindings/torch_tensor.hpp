@@ -7,7 +7,7 @@
 
 namespace py = pybind11;
 
-namespace cgfd2d {
+namespace cgfd3d {
 namespace bindings {
 
 // Wrap a C++ float buffer in a PyTorch CPU float32 tensor through pybind11's
@@ -16,4 +16,4 @@ py::object vec_to_tensor(const std::vector<float>& data,
                          const std::vector<int64_t>& shape);
 
 } // namespace bindings
-} // namespace cgfd2d
+} // namespace cgfd3d

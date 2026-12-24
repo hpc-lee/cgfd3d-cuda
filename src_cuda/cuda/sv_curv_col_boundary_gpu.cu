@@ -1,0 +1,814 @@
+/*
+ * Shared 3D boundary kernels: free-surface traction image / vlow,
+ * source injection, six-face CFS-PML correction, and ABLEXP damping.
+ */
+
+#include "sv_curv_col_boundary_gpu.cuh"
+
+#include "constants.hpp"
+#include "cuda_common.h"
+#include "inner_drp.cuh"
+
+namespace {
+
+using cgfd3d::kCmpTxx;
+using cgfd3d::kCmpTxy;
+using cgfd3d::kCmpTxz;
+using cgfd3d::kCmpTyy;
+using cgfd3d::kCmpTyz;
+using cgfd3d::kCmpTzz;
+using cgfd3d::kCmpVx;
+using cgfd3d::kCmpVy;
+using cgfd3d::kCmpVz;
+using cgfd3d::NCMP;
+
+__device__ __forceinline__ float drp_deriv(
+    const float* __restrict__ f, size_t iptr, int dir, int axis,
+    size_t siz_iy, size_t siz_iz) {
+  return fd_drp_axis(f, iptr, dir, axis, siz_iy, siz_iz);
+}
+
+// ---------------------------------------------------------------------------
+// Free-surface traction image (velocities, top face z2)
+// ---------------------------------------------------------------------------
+__device__ __forceinline__ void free_timg_column(
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk1, int nk2, int ix, int iy,
+    const float* __restrict__ Txx, const float* __restrict__ Tyy,
+    const float* __restrict__ Tzz, const float* __restrict__ Txy,
+    const float* __restrict__ Txz, const float* __restrict__ Tyz,
+    float* __restrict__ hVx, float* __restrict__ hVy,
+    float* __restrict__ hVz,
+    const float* __restrict__ xi_x, const float* __restrict__ xi_y,
+    const float* __restrict__ xi_z,
+    const float* __restrict__ eta_x, const float* __restrict__ eta_y,
+    const float* __restrict__ eta_z,
+    const float* __restrict__ zeta_x, const float* __restrict__ zeta_y,
+    const float* __restrict__ zeta_z,
+    const float* __restrict__ jac, const float* __restrict__ slw,
+    int dir_x, int dir_y, int dir_z, int fdz_last, rk_combine_t comb) {
+  const int idx_x0 = (dir_x == 0) ? -3 : -1;
+  const int idx_y0 = (dir_y == 0) ? -3 : -1;
+  const int idx_z0 = (dir_z == 0) ? -3 : -1;
+  const float* __restrict__ cx = c_drp_coef + dir_x * 5;
+  const float* __restrict__ cy = c_drp_coef + dir_y * 5;
+  const float* __restrict__ cz = c_drp_coef + dir_z * 5;
+  const int* __restrict__ ixarr = c_drp_indx + dir_x * 5;
+  const int* __restrict__ iyarr = c_drp_indx + dir_y * 5;
+  const int* __restrict__ izarr = c_drp_indx + dir_z * 5;
+  (void)idx_x0;
+  (void)idx_y0;
+  (void)idx_z0;
+
+  const int k_min = nk2 - fdz_last;
+  const size_t base_ij = static_cast<size_t>(ix + ni1)
+                       + static_cast<size_t>(iy + nj1) * siz_iy;
+
+  for (int k = k_min; k <= nk2; ++k) {
+    const size_t iptr = base_ij + static_cast<size_t>(k) * siz_iz;
+    const float xix = xi_x[iptr], xiy = xi_y[iptr], xiz = xi_z[iptr];
+    const float etx = eta_x[iptr], ety = eta_y[iptr], etz = eta_z[iptr];
+    const float ztx = zeta_x[iptr], zty = zeta_y[iptr], ztz = zeta_z[iptr];
+    const float slwjac = slw[iptr] / jac[iptr];
+    const int n_free = nk2 - k - izarr[0];
+
+    float vecxi[5], vecet[5], veczt[5];
+    float Dx = 0.0f, Dy = 0.0f, Dz = 0.0f;
+
+    // Vx: (Txx, Txy, Txz)
+    #pragma unroll
+    for (int n = 0; n < 5; ++n) {
+      size_t p = iptr + static_cast<size_t>(ixarr[n]);
+      vecxi[n] = jac[p] * (xi_x[p] * Txx[p] + xi_y[p] * Txy[p]
+                          + xi_z[p] * Txz[p]);
+      p = iptr + static_cast<size_t>(iyarr[n]) * siz_iy;
+      vecet[n] = jac[p] * (eta_x[p] * Txx[p] + eta_y[p] * Txy[p]
+                          + eta_z[p] * Txz[p]);
+      if (n < n_free) {
+        p = iptr + static_cast<size_t>(izarr[n]) * siz_iz;
+        veczt[n] = jac[p] * (zeta_x[p] * Txx[p] + zeta_y[p] * Txy[p]
+                            + zeta_z[p] * Txz[p]);
+      } else if (n == n_free) {
+        veczt[n] = 0.0f;
+      } else {
+        const int n_img = izarr[n] - 2 * (n - n_free);
+        p = iptr + static_cast<size_t>(n_img) * siz_iz;
+        veczt[n] = -jac[p] * (zeta_x[p] * Txx[p] + zeta_y[p] * Txy[p]
+                             + zeta_z[p] * Txz[p]);
+      }
+    }
+    Dx = cx[0]*vecxi[0] + cx[1]*vecxi[1] + cx[2]*vecxi[2]
+       + cx[3]*vecxi[3] + cx[4]*vecxi[4];
+    Dy = cy[0]*vecet[0] + cy[1]*vecet[1] + cy[2]*vecet[2]
+       + cy[3]*vecet[3] + cy[4]*vecet[4];
+    Dz = cz[0]*veczt[0] + cz[1]*veczt[1] + cz[2]*veczt[2]
+       + cz[3]*veczt[3] + cz[4]*veczt[4];
+    const float outVx = (Dx + Dy + Dz) * slwjac;
+    hVx[iptr] = outVx;
+
+    // Vy: (Txy, Tyy, Tyz)
+    #pragma unroll
+    for (int n = 0; n < 5; ++n) {
+      size_t p = iptr + static_cast<size_t>(ixarr[n]);
+      vecxi[n] = jac[p] * (xi_x[p] * Txy[p] + xi_y[p] * Tyy[p]
+                          + xi_z[p] * Tyz[p]);
+      p = iptr + static_cast<size_t>(iyarr[n]) * siz_iy;
+      vecet[n] = jac[p] * (eta_x[p] * Txy[p] + eta_y[p] * Tyy[p]
+                          + eta_z[p] * Tyz[p]);
+      if (n < n_free) {
+        p = iptr + static_cast<size_t>(izarr[n]) * siz_iz;
+        veczt[n] = jac[p] * (zeta_x[p] * Txy[p] + zeta_y[p] * Tyy[p]
+                            + zeta_z[p] * Tyz[p]);
+      } else if (n == n_free) {
+        veczt[n] = 0.0f;
+      } else {
+        const int n_img = izarr[n] - 2 * (n - n_free);
+        p = iptr + static_cast<size_t>(n_img) * siz_iz;
+        veczt[n] = -jac[p] * (zeta_x[p] * Txy[p] + zeta_y[p] * Tyy[p]
+                             + zeta_z[p] * Tyz[p]);
+      }
+    }
+    Dx = cx[0]*vecxi[0] + cx[1]*vecxi[1] + cx[2]*vecxi[2]
+       + cx[3]*vecxi[3] + cx[4]*vecxi[4];
+    Dy = cy[0]*vecet[0] + cy[1]*vecet[1] + cy[2]*vecet[2]
+       + cy[3]*vecet[3] + cy[4]*vecet[4];
+    Dz = cz[0]*veczt[0] + cz[1]*veczt[1] + cz[2]*veczt[2]
+       + cz[3]*veczt[3] + cz[4]*veczt[4];
+    const float outVy = (Dx + Dy + Dz) * slwjac;
+    hVy[iptr] = outVy;
+
+    // Vz: (Txz, Tyz, Tzz)
+    #pragma unroll
+    for (int n = 0; n < 5; ++n) {
+      size_t p = iptr + static_cast<size_t>(ixarr[n]);
+      vecxi[n] = jac[p] * (xi_x[p] * Txz[p] + xi_y[p] * Tyz[p]
+                          + xi_z[p] * Tzz[p]);
+      p = iptr + static_cast<size_t>(iyarr[n]) * siz_iy;
+      vecet[n] = jac[p] * (eta_x[p] * Txz[p] + eta_y[p] * Tyz[p]
+                          + eta_z[p] * Tzz[p]);
+      if (n < n_free) {
+        p = iptr + static_cast<size_t>(izarr[n]) * siz_iz;
+        veczt[n] = jac[p] * (zeta_x[p] * Txz[p] + zeta_y[p] * Tyz[p]
+                            + zeta_z[p] * Tzz[p]);
+      } else if (n == n_free) {
+        veczt[n] = 0.0f;
+      } else {
+        const int n_img = izarr[n] - 2 * (n - n_free);
+        p = iptr + static_cast<size_t>(n_img) * siz_iz;
+        veczt[n] = -jac[p] * (zeta_x[p] * Txz[p] + zeta_y[p] * Tyz[p]
+                             + zeta_z[p] * Tzz[p]);
+      }
+    }
+    Dx = cx[0]*vecxi[0] + cx[1]*vecxi[1] + cx[2]*vecxi[2]
+       + cx[3]*vecxi[3] + cx[4]*vecxi[4];
+    Dy = cy[0]*vecet[0] + cy[1]*vecet[1] + cy[2]*vecet[2]
+       + cy[3]*vecet[3] + cy[4]*vecet[4];
+    Dz = cz[0]*veczt[0] + cz[1]*veczt[1] + cz[2]*veczt[2]
+       + cz[3]*veczt[3] + cz[4]*veczt[4];
+    const float outVz = (Dx + Dy + Dz) * slwjac;
+    hVz[iptr] = outVz;
+
+    if (comb.stage_kind >= 0 &&
+        (comb.source_mask == nullptr ||
+         (comb.source_mask[iptr] & 3) == 0)) {
+      rk_combine_comp(comb, kCmpVx, siz_icmp, iptr, outVx);
+      rk_combine_comp(comb, kCmpVy, siz_icmp, iptr, outVy);
+      rk_combine_comp(comb, kCmpVz, siz_icmp, iptr, outVz);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Free-surface vlow (stresses, top three layers)
+// ---------------------------------------------------------------------------
+__device__ __forceinline__ void free_vlow_column(
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk2, int ix, int iy,
+    const float* __restrict__ Vx, const float* __restrict__ Vy,
+    const float* __restrict__ Vz,
+    float* __restrict__ hTxx, float* __restrict__ hTyy,
+    float* __restrict__ hTzz, float* __restrict__ hTxy,
+    float* __restrict__ hTxz, float* __restrict__ hTyz,
+    const float* __restrict__ xi_x, const float* __restrict__ xi_y,
+    const float* __restrict__ xi_z,
+    const float* __restrict__ eta_x, const float* __restrict__ eta_y,
+    const float* __restrict__ eta_z,
+    const float* __restrict__ zeta_x, const float* __restrict__ zeta_y,
+    const float* __restrict__ zeta_z,
+    const float* __restrict__ lam, const float* __restrict__ mu,
+    int dir_x, int dir_y, int dir_z, rk_combine_t comb,
+    const float* __restrict__ matVx2Vz,
+    const float* __restrict__ matVy2Vz) {
+  const size_t base_ij = static_cast<size_t>(ix + ni1)
+                       + static_cast<size_t>(iy + nj1) * siz_iy;
+  const size_t ij = base_ij * 9;
+  for (int n = 0; n < 3; ++n) {
+    const int k = nk2 - n;
+    const size_t iptr = base_ij + static_cast<size_t>(k) * siz_iz;
+    const float xix = xi_x[iptr], xiy = xi_y[iptr], xiz = xi_z[iptr];
+    const float etx = eta_x[iptr], ety = eta_y[iptr], etz = eta_z[iptr];
+    const float ztx = zeta_x[iptr], zty = zeta_y[iptr], ztz = zeta_z[iptr];
+
+    const float DxVx = drp_deriv(Vx, iptr, dir_x, 0, siz_iy, siz_iz);
+    const float DxVy = drp_deriv(Vy, iptr, dir_x, 0, siz_iy, siz_iz);
+    const float DxVz = drp_deriv(Vz, iptr, dir_x, 0, siz_iy, siz_iz);
+    const float DyVx = drp_deriv(Vx, iptr, dir_y, 1, siz_iy, siz_iz);
+    const float DyVy = drp_deriv(Vy, iptr, dir_y, 1, siz_iy, siz_iz);
+    const float DyVz = drp_deriv(Vz, iptr, dir_y, 1, siz_iy, siz_iz);
+    float DzVx, DzVy, DzVz;
+    if (n == 0) {
+      DzVx = matVx2Vz[ij + 0] * DxVx + matVx2Vz[ij + 1] * DxVy
+           + matVx2Vz[ij + 2] * DxVz
+           + matVy2Vz[ij + 0] * DyVx + matVy2Vz[ij + 1] * DyVy
+           + matVy2Vz[ij + 2] * DyVz;
+      DzVy = matVx2Vz[ij + 3] * DxVx + matVx2Vz[ij + 4] * DxVy
+           + matVx2Vz[ij + 5] * DxVz
+           + matVy2Vz[ij + 3] * DyVx + matVy2Vz[ij + 4] * DyVy
+           + matVy2Vz[ij + 5] * DyVz;
+      DzVz = matVx2Vz[ij + 6] * DxVx + matVx2Vz[ij + 7] * DxVy
+           + matVx2Vz[ij + 8] * DxVz
+           + matVy2Vz[ij + 6] * DyVx + matVy2Vz[ij + 7] * DyVy
+           + matVy2Vz[ij + 8] * DyVz;
+    } else {
+      DzVx = fd_low_dz(Vx, iptr, n, dir_z, siz_iz);
+      DzVy = fd_low_dz(Vy, iptr, n, dir_z, siz_iz);
+      DzVz = fd_low_dz(Vz, iptr, n, dir_z, siz_iz);
+    }
+
+    const float lam_l = lam[iptr];
+    const float mu_l = mu[iptr];
+    const float lam2mu = lam_l + 2.0f * mu_l;
+    const float outTxx = lam2mu * ( xix * DxVx + etx * DyVx + ztx * DzVx )
+                       + lam_l  * ( xiy * DxVy + ety * DyVy + zty * DzVy
+                                  + xiz * DxVz + etz * DyVz + ztz * DzVz );
+    const float outTyy = lam2mu * ( xiy * DxVy + ety * DyVy + zty * DzVy )
+                       + lam_l  * ( xix * DxVx + etx * DyVx + ztx * DzVx
+                                  + xiz * DxVz + etz * DyVz + ztz * DzVz );
+    const float outTzz = lam2mu * ( xiz * DxVz + etz * DyVz + ztz * DzVz )
+                       + lam_l  * ( xix * DxVx + etx * DyVx + ztx * DzVx
+                                  + xiy * DxVy + ety * DyVy + zty * DzVy );
+    const float outTxy = mu_l * ( xiy * DxVx + xix * DxVy
+                                + ety * DyVx + etx * DyVy
+                                + zty * DzVx + ztx * DzVy );
+    const float outTxz = mu_l * ( xiz * DxVx + xix * DxVz
+                                + etz * DyVx + etx * DyVz
+                                + ztz * DzVx + ztx * DzVz );
+    const float outTyz = mu_l * ( xiz * DxVy + xiy * DxVz
+                                + etz * DyVy + ety * DyVz
+                                + ztz * DzVy + zty * DzVz );
+    hTxx[iptr] = outTxx;
+    hTyy[iptr] = outTyy;
+    hTzz[iptr] = outTzz;
+    hTxy[iptr] = outTxy;
+    hTxz[iptr] = outTxz;
+    hTyz[iptr] = outTyz;
+    if (comb.stage_kind >= 0 &&
+        (comb.source_mask == nullptr ||
+         (comb.source_mask[iptr] & 3) == 0)) {
+      rk_combine_comp(comb, kCmpTxx, siz_icmp, iptr, outTxx);
+      rk_combine_comp(comb, kCmpTyy, siz_icmp, iptr, outTyy);
+      rk_combine_comp(comb, kCmpTzz, siz_icmp, iptr, outTzz);
+      rk_combine_comp(comb, kCmpTxy, siz_icmp, iptr, outTxy);
+      rk_combine_comp(comb, kCmpTxz, siz_icmp, iptr, outTxz);
+      rk_combine_comp(comb, kCmpTyz, siz_icmp, iptr, outTyz);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Source injection (force + moment)
+// ---------------------------------------------------------------------------
+__device__ __forceinline__ void inject_source(
+    size_t siz_icmp, int src_total_number, int src_max_nt,
+    int src_max_stage, int src_max_ext, int src_it, int src_istage,
+    int src_force_actived, int src_moment_actived,
+    const int* __restrict__ src_it_begin, const int* __restrict__ src_it_end,
+    const int* __restrict__ src_ext_num, const int* __restrict__ src_ext_indx,
+    const float* __restrict__ src_ext_coef,
+    const float* __restrict__ src_Fx, const float* __restrict__ src_Fy,
+    const float* __restrict__ src_Fz,
+    const float* __restrict__ src_Mxx, const float* __restrict__ src_Myy,
+    const float* __restrict__ src_Mzz, const float* __restrict__ src_Mxy,
+    const float* __restrict__ src_Mxz, const float* __restrict__ src_Myz,
+    const float* __restrict__ jac, const float* __restrict__ slw,
+    float* __restrict__ w_rhs, int src_idx) {
+  if (src_idx >= src_total_number) return;
+  const int it_start = src_it_begin[src_idx];
+  const int it_end = src_it_end[src_idx];
+  if (src_it < it_start || src_it > it_end) return;
+  const int* __restrict__ pindx = src_ext_indx + src_idx * src_max_ext;
+  const float* __restrict__ pcoef = src_ext_coef + src_idx * src_max_ext;
+  const int it_to_start = src_it - it_start;
+  const size_t base = static_cast<size_t>(src_idx) * src_max_nt * src_max_stage
+                    + static_cast<size_t>(it_to_start) * src_max_stage
+                    + src_istage;
+  float fx = 0.0f, fy = 0.0f, fz = 0.0f;
+  float Mxx = 0.0f, Myy = 0.0f, Mzz = 0.0f;
+  float Mxy = 0.0f, Mxz = 0.0f, Myz = 0.0f;
+  if (src_force_actived == 1) {
+    fx = src_Fx[base]; fy = src_Fy[base]; fz = src_Fz[base];
+  }
+  if (src_moment_actived == 1) {
+    Mxx = src_Mxx[base]; Myy = src_Myy[base]; Mzz = src_Mzz[base];
+    Mxy = src_Mxy[base]; Mxz = src_Mxz[base]; Myz = src_Myz[base];
+  }
+  float* __restrict__ hVx = w_rhs + kCmpVx * siz_icmp;
+  float* __restrict__ hVy = w_rhs + kCmpVy * siz_icmp;
+  float* __restrict__ hVz = w_rhs + kCmpVz * siz_icmp;
+  float* __restrict__ hTxx = w_rhs + kCmpTxx * siz_icmp;
+  float* __restrict__ hTyy = w_rhs + kCmpTyy * siz_icmp;
+  float* __restrict__ hTzz = w_rhs + kCmpTzz * siz_icmp;
+  float* __restrict__ hTxy = w_rhs + kCmpTxy * siz_icmp;
+  float* __restrict__ hTxz = w_rhs + kCmpTxz * siz_icmp;
+  float* __restrict__ hTyz = w_rhs + kCmpTyz * siz_icmp;
+  for (int ie = 0; ie < src_ext_num[src_idx]; ++ie) {
+    const int iptr = pindx[ie];
+    const float coef = pcoef[ie];
+    if (src_force_actived == 1) {
+      const float V = coef * slw[iptr] / jac[iptr];
+      atomicAdd(&hVx[iptr], fx * V);
+      atomicAdd(&hVy[iptr], fy * V);
+      atomicAdd(&hVz[iptr], fz * V);
+    }
+    if (src_moment_actived == 1) {
+      const float rjac = coef / jac[iptr];
+      atomicAdd(&hTxx[iptr], -Mxx * rjac);
+      atomicAdd(&hTyy[iptr], -Myy * rjac);
+      atomicAdd(&hTzz[iptr], -Mzz * rjac);
+      atomicAdd(&hTxy[iptr], -Mxy * rjac);
+      atomicAdd(&hTxz[iptr], -Mxz * rjac);
+      atomicAdd(&hTyz[iptr], -Myz * rjac);
+    }
+  }
+}
+
+template <bool WithFree>
+__global__ void __launch_bounds__(64) boundary_free_kernel(
+    float* w_cur, float* w_rhs,
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk1, int ni, int nj, int nk, int nk2,
+    const float* xi_x, const float* xi_y, const float* xi_z,
+    const float* eta_x, const float* eta_y, const float* eta_z,
+    const float* zeta_x, const float* zeta_y, const float* zeta_z,
+    const float* jac, const float* lam, const float* mu, const float* slw,
+    int dir_x, int dir_y, int dir_z, rk_combine_t comb,
+    int fdz_last_indx, float* matVx2Vz, float* matVy2Vz,
+    int fb_grid_x) {
+  if constexpr (!WithFree) return;
+  const int bid = static_cast<int>(blockIdx.x);
+  const int bx = bid % fb_grid_x;
+  const int by = bid / fb_grid_x;
+  const int ix = bx * blockDim.x + threadIdx.x;
+  const int iy = by * blockDim.y + threadIdx.y;
+  if (ix >= ni || iy >= nj) return;
+  const float* Txx = w_cur + kCmpTxx * siz_icmp;
+  const float* Tyy = w_cur + kCmpTyy * siz_icmp;
+  const float* Tzz = w_cur + kCmpTzz * siz_icmp;
+  const float* Txy = w_cur + kCmpTxy * siz_icmp;
+  const float* Txz = w_cur + kCmpTxz * siz_icmp;
+  const float* Tyz = w_cur + kCmpTyz * siz_icmp;
+  const float* Vx = w_cur + kCmpVx * siz_icmp;
+  const float* Vy = w_cur + kCmpVy * siz_icmp;
+  const float* Vz = w_cur + kCmpVz * siz_icmp;
+  float* hVx = w_rhs + kCmpVx * siz_icmp;
+  float* hVy = w_rhs + kCmpVy * siz_icmp;
+  float* hVz = w_rhs + kCmpVz * siz_icmp;
+  float* hTxx = w_rhs + kCmpTxx * siz_icmp;
+  float* hTyy = w_rhs + kCmpTyy * siz_icmp;
+  float* hTzz = w_rhs + kCmpTzz * siz_icmp;
+  float* hTxy = w_rhs + kCmpTxy * siz_icmp;
+  float* hTxz = w_rhs + kCmpTxz * siz_icmp;
+  float* hTyz = w_rhs + kCmpTyz * siz_icmp;
+  free_timg_column(siz_icmp, siz_iy, siz_iz, ni1, nj1, nk1, nk2,
+                   ix, iy, Txx, Tyy, Tzz, Txy, Txz, Tyz,
+                   hVx, hVy, hVz,
+                   xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+                   zeta_x, zeta_y, zeta_z, jac, slw,
+                   dir_x, dir_y, dir_z, fdz_last_indx, comb);
+  free_vlow_column(siz_icmp, siz_iy, siz_iz, ni1, nj1, nk2, ix, iy,
+                   Vx, Vy, Vz, hTxx, hTyy, hTzz, hTxy, hTxz, hTyz,
+                   xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+                   zeta_x, zeta_y, zeta_z, lam, mu,
+                   dir_x, dir_y, dir_z, comb, matVx2Vz, matVy2Vz);
+}
+
+__global__ void __launch_bounds__(256) source_inject_kernel(
+    float* w_rhs, size_t siz_icmp,
+    const float* jac, const float* slw,
+    int src_total_number, int src_max_nt, int src_max_stage,
+    int src_max_ext, int src_it, int src_istage,
+    int src_force_actived, int src_moment_actived,
+    const int* src_it_begin, const int* src_it_end,
+    const int* src_ext_num, const int* src_ext_indx,
+    const float* src_ext_coef,
+    const float* src_Fx, const float* src_Fy, const float* src_Fz,
+    const float* src_Mxx, const float* src_Myy, const float* src_Mzz,
+    const float* src_Mxy, const float* src_Mxz, const float* src_Myz) {
+  const int tid = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
+  inject_source(
+      siz_icmp, src_total_number, src_max_nt, src_max_stage,
+      src_max_ext, src_it, src_istage,
+      src_force_actived, src_moment_actived,
+      src_it_begin, src_it_end, src_ext_num, src_ext_indx,
+      src_ext_coef, src_Fx, src_Fy, src_Fz,
+      src_Mxx, src_Myy, src_Mzz, src_Mxy, src_Mxz, src_Myz,
+      jac, slw, w_rhs, tid);
+}
+
+// ---------------------------------------------------------------------------
+// CFS-PML
+// ---------------------------------------------------------------------------
+__device__ __forceinline__ void apply_pml_face_point(
+    const PmlFaceDesc& fd, size_t lx, size_t ly, size_t lz,
+    float* __restrict__ w_cur, float* __restrict__ w_rhs,
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    const float* __restrict__ xi_x, const float* __restrict__ xi_y,
+    const float* __restrict__ xi_z,
+    const float* __restrict__ eta_x, const float* __restrict__ eta_y,
+    const float* __restrict__ eta_z,
+    const float* __restrict__ zeta_x, const float* __restrict__ zeta_y,
+    const float* __restrict__ zeta_z,
+    const float* __restrict__ lam, const float* __restrict__ mu,
+    const float* __restrict__ slw,
+    int dir_x, int dir_y, int dir_z, rk_combine_t comb,
+    const float* aux_pre, float* aux_tmp, float* aux_end,
+    const float* __restrict__ matVx2Vz,
+    const float* __restrict__ matVy2Vz,
+    int top_free, int nk2) {
+  const size_t iptr = static_cast<size_t>(lx + fd.abs_ni1)
+                    + static_cast<size_t>(ly + fd.abs_nj1) * siz_iy
+                    + static_cast<size_t>(lz + fd.abs_nk1) * siz_iz;
+  const size_t iptr_a = (lz * static_cast<size_t>(fd.abs_nj) + ly)
+                      * static_cast<size_t>(fd.abs_ni) + lx;
+  const size_t aux_siz = fd.aux_siz;
+  const int idxc = (fd.idim == 0) ? static_cast<int>(lx)
+                 : (fd.idim == 1 ? static_cast<int>(ly)
+                                 : static_cast<int>(lz));
+  const float coef_D = fd.D[idxc];
+  const float coef_A = fd.A[idxc];
+  const float coef_B = fd.B[idxc];
+  const float coef_B_minus_1 = coef_B - 1.0f;
+
+  const float* __restrict__ Vx = w_cur + kCmpVx * siz_icmp;
+  const float* __restrict__ Vy = w_cur + kCmpVy * siz_icmp;
+  const float* __restrict__ Vz = w_cur + kCmpVz * siz_icmp;
+  const float* __restrict__ Txx = w_cur + kCmpTxx * siz_icmp;
+  const float* __restrict__ Tyy = w_cur + kCmpTyy * siz_icmp;
+  const float* __restrict__ Tzz = w_cur + kCmpTzz * siz_icmp;
+  const float* __restrict__ Txy = w_cur + kCmpTxy * siz_icmp;
+  const float* __restrict__ Txz = w_cur + kCmpTxz * siz_icmp;
+  const float* __restrict__ Tyz = w_cur + kCmpTyz * siz_icmp;
+
+  float* __restrict__ hVx = w_rhs + kCmpVx * siz_icmp;
+  float* __restrict__ hVy = w_rhs + kCmpVy * siz_icmp;
+  float* __restrict__ hVz = w_rhs + kCmpVz * siz_icmp;
+  float* __restrict__ hTxx = w_rhs + kCmpTxx * siz_icmp;
+  float* __restrict__ hTyy = w_rhs + kCmpTyy * siz_icmp;
+  float* __restrict__ hTzz = w_rhs + kCmpTzz * siz_icmp;
+  float* __restrict__ hTxy = w_rhs + kCmpTxy * siz_icmp;
+  float* __restrict__ hTxz = w_rhs + kCmpTxz * siz_icmp;
+  float* __restrict__ hTyz = w_rhs + kCmpTyz * siz_icmp;
+
+  // Auxiliary variables for this face.
+  const float* pml_Vx = fd.aux_cur + kCmpVx * aux_siz;
+  const float* pml_Vy = fd.aux_cur + kCmpVy * aux_siz;
+  const float* pml_Vz = fd.aux_cur + kCmpVz * aux_siz;
+  const float* pml_Txx = fd.aux_cur + kCmpTxx * aux_siz;
+  const float* pml_Tyy = fd.aux_cur + kCmpTyy * aux_siz;
+  const float* pml_Tzz = fd.aux_cur + kCmpTzz * aux_siz;
+  const float* pml_Txy = fd.aux_cur + kCmpTxy * aux_siz;
+  const float* pml_Txz = fd.aux_cur + kCmpTxz * aux_siz;
+  const float* pml_Tyz = fd.aux_cur + kCmpTyz * aux_siz;
+
+  float* pml_hVx = fd.aux_rhs + kCmpVx * aux_siz;
+  float* pml_hVy = fd.aux_rhs + kCmpVy * aux_siz;
+  float* pml_hVz = fd.aux_rhs + kCmpVz * aux_siz;
+  float* pml_hTxx = fd.aux_rhs + kCmpTxx * aux_siz;
+  float* pml_hTyy = fd.aux_rhs + kCmpTyy * aux_siz;
+  float* pml_hTzz = fd.aux_rhs + kCmpTzz * aux_siz;
+  float* pml_hTxy = fd.aux_rhs + kCmpTxy * aux_siz;
+  float* pml_hTxz = fd.aux_rhs + kCmpTxz * aux_siz;
+  float* pml_hTyz = fd.aux_rhs + kCmpTyz * aux_siz;
+
+  const int dir_ax = (fd.idim == 0) ? dir_x
+                   : (fd.idim == 1 ? dir_y : dir_z);
+  const float D1Vx = drp_deriv(Vx, iptr, dir_ax, fd.idim, siz_iy, siz_iz);
+  const float D1Vy = drp_deriv(Vy, iptr, dir_ax, fd.idim, siz_iy, siz_iz);
+  const float D1Vz = drp_deriv(Vz, iptr, dir_ax, fd.idim, siz_iy, siz_iz);
+  const float D1Txx = drp_deriv(Txx, iptr, dir_ax, fd.idim, siz_iy, siz_iz);
+  const float D1Tyy = drp_deriv(Tyy, iptr, dir_ax, fd.idim, siz_iy, siz_iz);
+  const float D1Tzz = drp_deriv(Tzz, iptr, dir_ax, fd.idim, siz_iy, siz_iz);
+  const float D1Txy = drp_deriv(Txy, iptr, dir_ax, fd.idim, siz_iy, siz_iz);
+  const float D1Txz = drp_deriv(Txz, iptr, dir_ax, fd.idim, siz_iy, siz_iz);
+  const float D1Tyz = drp_deriv(Tyz, iptr, dir_ax, fd.idim, siz_iy, siz_iz);
+
+  float m0, m1, m2;
+  if (fd.idim == 0) {
+    m0 = xi_x[iptr]; m1 = xi_y[iptr]; m2 = xi_z[iptr];
+  } else if (fd.idim == 1) {
+    m0 = eta_x[iptr]; m1 = eta_y[iptr]; m2 = eta_z[iptr];
+  } else {
+    m0 = zeta_x[iptr]; m1 = zeta_y[iptr]; m2 = zeta_z[iptr];
+  }
+  const float lam_l = lam[iptr];
+  const float mu_l = mu[iptr];
+  const float slw_l = slw[iptr];
+  const float lam2mu = lam_l + 2.0f * mu_l;
+
+  const float hVx_rhs = slw_l * (m0 * D1Txx + m1 * D1Txy + m2 * D1Txz);
+  const float hVy_rhs = slw_l * (m0 * D1Txy + m1 * D1Tyy + m2 * D1Tyz);
+  const float hVz_rhs = slw_l * (m0 * D1Txz + m1 * D1Tyz + m2 * D1Tzz);
+  const float hTxx_rhs = lam2mu * m0 * D1Vx + lam_l * m1 * D1Vy
+                       + lam_l * m2 * D1Vz;
+  const float hTyy_rhs = lam_l * m0 * D1Vx + lam2mu * m1 * D1Vy
+                       + lam_l * m2 * D1Vz;
+  const float hTzz_rhs = lam_l * m0 * D1Vx + lam_l * m1 * D1Vy
+                       + lam2mu * m2 * D1Vz;
+  const float hTxy_rhs = mu_l * (m1 * D1Vx + m0 * D1Vy);
+  const float hTxz_rhs = mu_l * (m2 * D1Vx + m0 * D1Vz);
+  const float hTyz_rhs = mu_l * (m2 * D1Vy + m1 * D1Vz);
+
+  hVx[iptr] += coef_B_minus_1 * hVx_rhs - coef_B * pml_Vx[iptr_a];
+  hVy[iptr] += coef_B_minus_1 * hVy_rhs - coef_B * pml_Vy[iptr_a];
+  hVz[iptr] += coef_B_minus_1 * hVz_rhs - coef_B * pml_Vz[iptr_a];
+  hTxx[iptr] += coef_B_minus_1 * hTxx_rhs - coef_B * pml_Txx[iptr_a];
+  hTyy[iptr] += coef_B_minus_1 * hTyy_rhs - coef_B * pml_Tyy[iptr_a];
+  hTzz[iptr] += coef_B_minus_1 * hTzz_rhs - coef_B * pml_Tzz[iptr_a];
+  hTxy[iptr] += coef_B_minus_1 * hTxy_rhs - coef_B * pml_Txy[iptr_a];
+  hTxz[iptr] += coef_B_minus_1 * hTxz_rhs - coef_B * pml_Txz[iptr_a];
+  hTyz[iptr] += coef_B_minus_1 * hTyz_rhs - coef_B * pml_Tyz[iptr_a];
+
+  pml_hVx[iptr_a] = coef_D * hVx_rhs - coef_A * pml_Vx[iptr_a];
+  pml_hVy[iptr_a] = coef_D * hVy_rhs - coef_A * pml_Vy[iptr_a];
+  pml_hVz[iptr_a] = coef_D * hVz_rhs - coef_A * pml_Vz[iptr_a];
+  pml_hTxx[iptr_a] = coef_D * hTxx_rhs - coef_A * pml_Txx[iptr_a];
+  pml_hTyy[iptr_a] = coef_D * hTyy_rhs - coef_A * pml_Tyy[iptr_a];
+  pml_hTzz[iptr_a] = coef_D * hTzz_rhs - coef_A * pml_Tzz[iptr_a];
+  pml_hTxy[iptr_a] = coef_D * hTxy_rhs - coef_A * pml_Txy[iptr_a];
+  pml_hTxz[iptr_a] = coef_D * hTxz_rhs - coef_A * pml_Txz[iptr_a];
+  pml_hTyz[iptr_a] = coef_D * hTyz_rhs - coef_A * pml_Tyz[iptr_a];
+
+  // Free-surface overlap correction (x/y PML faces at the top node).
+  if (top_free == 1 && (fd.idim == 0 || fd.idim == 1) &&
+      static_cast<int>(lz + fd.abs_nk1) == nk2) {
+    const float* mtx = (fd.idim == 0) ? matVx2Vz : matVy2Vz;
+    if (mtx != nullptr) {
+      const size_t ij = (static_cast<size_t>(lx + fd.abs_ni1)
+                       + static_cast<size_t>(ly + fd.abs_nj1) * siz_iy) * 9;
+      const float D1 = D1Vx, D2 = D1Vy, D3 = D1Vz;
+      const float dzVx = mtx[ij + 0] * D1 + mtx[ij + 1] * D2
+                       + mtx[ij + 2] * D3;
+      const float dzVy = mtx[ij + 3] * D1 + mtx[ij + 4] * D2
+                       + mtx[ij + 5] * D3;
+      const float dzVz = mtx[ij + 6] * D1 + mtx[ij + 7] * D2
+                       + mtx[ij + 8] * D3;
+      const float ztx = zeta_x[iptr], zty = zeta_y[iptr], ztz = zeta_z[iptr];
+      float fsTxx = lam2mu * (ztx * dzVx)
+                  + lam_l * (zty * dzVy + ztz * dzVz);
+      float fsTyy = lam2mu * (zty * dzVy)
+                  + lam_l * (ztx * dzVx + ztz * dzVz);
+      float fsTzz = lam2mu * (ztz * dzVz)
+                  + lam_l * (ztx * dzVx + zty * dzVy);
+      float fsTxy = mu_l * (zty * dzVx + ztx * dzVy);
+      float fsTxz = mu_l * (ztz * dzVx + ztx * dzVz);
+      float fsTyz = mu_l * (ztz * dzVy + zty * dzVz);
+      hTxx[iptr] += (coef_B - 1.0f) * fsTxx;
+      hTyy[iptr] += (coef_B - 1.0f) * fsTyy;
+      hTzz[iptr] += (coef_B - 1.0f) * fsTzz;
+      hTxy[iptr] += (coef_B - 1.0f) * fsTxy;
+      hTxz[iptr] += (coef_B - 1.0f) * fsTxz;
+      hTyz[iptr] += (coef_B - 1.0f) * fsTyz;
+      pml_hTxx[iptr_a] += coef_D * fsTxx;
+      pml_hTyy[iptr_a] += coef_D * fsTyy;
+      pml_hTzz[iptr_a] += coef_D * fsTzz;
+      pml_hTxy[iptr_a] += coef_D * fsTxy;
+      pml_hTxz[iptr_a] += coef_D * fsTxz;
+      pml_hTyz[iptr_a] += coef_D * fsTyz;
+    }
+  }
+
+  // Fused RK combination of this face's auxiliary variables.
+  if (comb.stage_kind >= 0) {
+    rk_combine_t ca = comb;
+    ca.pre = aux_pre + fd.layer_offset;
+    ca.tmp = aux_tmp + fd.layer_offset;
+    ca.end = aux_end + fd.layer_offset;
+    ca.source_mask = nullptr;
+    rk_combine_comp(ca, kCmpVx, aux_siz, iptr_a, pml_hVx[iptr_a]);
+    rk_combine_comp(ca, kCmpVy, aux_siz, iptr_a, pml_hVy[iptr_a]);
+    rk_combine_comp(ca, kCmpVz, aux_siz, iptr_a, pml_hVz[iptr_a]);
+    rk_combine_comp(ca, kCmpTxx, aux_siz, iptr_a, pml_hTxx[iptr_a]);
+    rk_combine_comp(ca, kCmpTyy, aux_siz, iptr_a, pml_hTyy[iptr_a]);
+    rk_combine_comp(ca, kCmpTzz, aux_siz, iptr_a, pml_hTzz[iptr_a]);
+    rk_combine_comp(ca, kCmpTxy, aux_siz, iptr_a, pml_hTxy[iptr_a]);
+    rk_combine_comp(ca, kCmpTxz, aux_siz, iptr_a, pml_hTxz[iptr_a]);
+    rk_combine_comp(ca, kCmpTyz, aux_siz, iptr_a, pml_hTyz[iptr_a]);
+  }
+}
+
+__global__ void __launch_bounds__(256) boundary_pml_kernel(
+    float* w_cur, float* w_rhs,
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    const float* xi_x, const float* xi_y, const float* xi_z,
+    const float* eta_x, const float* eta_y, const float* eta_z,
+    const float* zeta_x, const float* zeta_y, const float* zeta_z,
+    const float* lam, const float* mu, const float* slw,
+    int dir_x, int dir_y, int dir_z, rk_combine_t comb,
+    const float* aux_pre, float* aux_tmp, float* aux_end,
+    PmlLaunchDesc pml, float* matVx2Vz, float* matVy2Vz,
+    int top_free, int nk2) {
+  const int bid = static_cast<int>(blockIdx.x);
+  int f = 0;
+  while (f < pml.nfaces) {
+    const PmlFaceDesc& fd = pml.faces[f];
+    const int blocks = fd.grid_x * fd.grid_y * fd.grid_z;
+    if (bid < fd.block_start + blocks) break;
+    ++f;
+  }
+  if (f >= pml.nfaces) return;
+  const PmlFaceDesc& owner = pml.faces[f];
+  const int local = bid - owner.block_start;
+  const int bx = local % owner.grid_x;
+  const int by = (local / owner.grid_x) % owner.grid_y;
+  const int bz = local / (owner.grid_x * owner.grid_y);
+  const size_t lx = static_cast<size_t>(bx * blockDim.x + threadIdx.x);
+  const size_t ly = static_cast<size_t>(by * blockDim.y + threadIdx.y);
+  const size_t lz = static_cast<size_t>(bz * blockDim.z + threadIdx.z);
+  if (lx >= static_cast<size_t>(owner.abs_ni) ||
+      ly >= static_cast<size_t>(owner.abs_nj) ||
+      lz >= static_cast<size_t>(owner.abs_nk)) {
+    return;
+  }
+  const int ai = static_cast<int>(lx) + owner.abs_ni1;
+  const int aj = static_cast<int>(ly) + owner.abs_nj1;
+  const int ak = static_cast<int>(lz) + owner.abs_nk1;
+  for (int g = 0; g < f; ++g) {
+    const PmlFaceDesc& e = pml.faces[g];
+    if (ai >= e.abs_ni1 && ai <= e.abs_ni2 &&
+        aj >= e.abs_nj1 && aj <= e.abs_nj2 &&
+        ak >= e.abs_nk1 && ak <= e.abs_nk2) {
+      return;
+    }
+  }
+  for (int g = 0; g < pml.nfaces; ++g) {
+    const PmlFaceDesc& e = pml.faces[g];
+    if (ai >= e.abs_ni1 && ai <= e.abs_ni2 &&
+        aj >= e.abs_nj1 && aj <= e.abs_nj2 &&
+        ak >= e.abs_nk1 && ak <= e.abs_nk2) {
+      const size_t gx = static_cast<size_t>(ai - e.abs_ni1);
+      const size_t gy = static_cast<size_t>(aj - e.abs_nj1);
+      const size_t gz = static_cast<size_t>(ak - e.abs_nk1);
+      apply_pml_face_point(
+          e, gx, gy, gz, w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+          xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+          zeta_x, zeta_y, zeta_z, lam, mu, slw,
+          dir_x, dir_y, dir_z, comb, aux_pre, aux_tmp, aux_end,
+          matVx2Vz, matVy2Vz, top_free, nk2);
+    }
+  }
+  if (comb.stage_kind >= 0) {
+    const size_t iptr = static_cast<size_t>(ai)
+                      + static_cast<size_t>(aj) * siz_iy
+                      + static_cast<size_t>(ak) * siz_iz;
+    if (comb.source_mask == nullptr ||
+        (comb.source_mask[iptr] & 1) == 0) {
+      rk_combine_nine_from_rhs(comb, w_rhs, siz_icmp, iptr);
+    }
+  }
+}
+
+__global__ void __launch_bounds__(256) source_combine_kernel(
+    float* w_rhs, size_t siz_icmp, int count, const int* index,
+    rk_combine_t comb) {
+  const int tid = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (tid >= count) return;
+  const size_t iptr = static_cast<size_t>(index[tid]);
+  rk_combine_nine_from_rhs(comb, w_rhs, siz_icmp, iptr);
+}
+
+__global__ void __launch_bounds__(256) ablexp_apply_kernel(
+    float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk1, int ni, int nj, int nk,
+    const float* Ex, const float* Ey, const float* Ez) {
+  const int ix = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
+  const int iy = static_cast<int>(blockIdx.y) * blockDim.y + threadIdx.y;
+  const int iz = static_cast<int>(blockIdx.z) * blockDim.z + threadIdx.z;
+  if (ix >= ni || iy >= nj || iz >= nk) return;
+  const int ai = ix + ni1;
+  const int aj = iy + nj1;
+  const int ak = iz + nk1;
+  float mask = Ex[ai] < Ey[aj] ? Ex[ai] : Ey[aj];
+  if (mask > Ez[ak]) mask = Ez[ak];
+  const size_t iptr = static_cast<size_t>(ai)
+                    + static_cast<size_t>(aj) * siz_iy
+                    + static_cast<size_t>(ak) * siz_iz;
+  #pragma unroll
+  for (int comp = 0; comp < NCMP; ++comp) {
+    w_end[static_cast<size_t>(comp) * siz_icmp + iptr] *= mask;
+  }
+}
+
+} // namespace
+
+void sv_curv_col_boundary_free(
+    float* w_cur, float* w_rhs,
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk1, int ni, int nj, int nk, int nk2,
+    const float* xi_x, const float* xi_y, const float* xi_z,
+    const float* eta_x, const float* eta_y, const float* eta_z,
+    const float* zeta_x, const float* zeta_y, const float* zeta_z,
+    const float* jac, const float* lam, const float* mu,
+    const float* slw,
+    int dir_x, int dir_y, int dir_z, rk_combine_t comb,
+    int top_free, int fdz_last_indx,
+    float* matVx2Vz, float* matVy2Vz) {
+  if (!top_free) return;
+  constexpr int kBlock = 8;
+  const int fb_grid_x = (ni + kBlock - 1) / kBlock;
+  const int fb_grid_y = (nj + kBlock - 1) / kBlock;
+  const int free_blocks = fb_grid_x * fb_grid_y;
+  if (free_blocks <= 0) return;
+  dim3 block(kBlock, kBlock);
+  dim3 grid(static_cast<unsigned>(free_blocks));
+  boundary_free_kernel<true><<<grid, block>>>(
+      w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+      ni1, nj1, nk1, ni, nj, nk, nk2,
+      xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
+      jac, lam, mu, slw, dir_x, dir_y, dir_z, comb,
+      fdz_last_indx, matVx2Vz, matVy2Vz, fb_grid_x);
+  CUDACHECK(cudaGetLastError());
+}
+
+void sv_curv_col_boundary_source(
+    float* w_rhs, size_t siz_icmp,
+    const float* jac, const float* slw,
+    int src_total_number, int src_max_nt, int src_max_stage,
+    int src_max_ext, int src_it, int src_istage,
+    int src_force_actived, int src_moment_actived,
+    const int* src_it_begin, const int* src_it_end,
+    const int* src_ext_num, const int* src_ext_indx,
+    const float* src_ext_coef,
+    const float* src_Fx, const float* src_Fy, const float* src_Fz,
+    const float* src_Mxx, const float* src_Myy, const float* src_Mzz,
+    const float* src_Mxy, const float* src_Mxz, const float* src_Myz) {
+  if (src_total_number <= 0) return;
+  dim3 block(256);
+  dim3 grid(static_cast<unsigned>((src_total_number + 255) / 256));
+  source_inject_kernel<<<grid, block>>>(
+      w_rhs, siz_icmp, jac, slw,
+      src_total_number, src_max_nt, src_max_stage, src_max_ext,
+      src_it, src_istage, src_force_actived, src_moment_actived,
+      src_it_begin, src_it_end, src_ext_num, src_ext_indx,
+      src_ext_coef, src_Fx, src_Fy, src_Fz,
+      src_Mxx, src_Myy, src_Mzz, src_Mxy, src_Mxz, src_Myz);
+  CUDACHECK(cudaGetLastError());
+}
+
+void sv_curv_col_boundary_pml(
+    float* w_cur, float* w_rhs,
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    const float* xi_x, const float* xi_y, const float* xi_z,
+    const float* eta_x, const float* eta_y, const float* eta_z,
+    const float* zeta_x, const float* zeta_y, const float* zeta_z,
+    const float* lam, const float* mu, const float* slw,
+    int dir_x, int dir_y, int dir_z, rk_combine_t comb,
+    const float* aux_pre, float* aux_tmp, float* aux_end,
+    PmlLaunchDesc pml, float* matVx2Vz, float* matVy2Vz,
+    int top_free, int nk2) {
+  if (pml.total_blocks <= 0) return;
+  dim3 block(8, 8, 4);
+  dim3 grid(static_cast<unsigned>(pml.total_blocks));
+  boundary_pml_kernel<<<grid, block>>>(
+      w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+      xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
+      lam, mu, slw, dir_x, dir_y, dir_z, comb,
+      aux_pre, aux_tmp, aux_end, pml, matVx2Vz, matVy2Vz,
+      top_free, nk2);
+  CUDACHECK(cudaGetLastError());
+}
+
+void sv_curv_col_boundary_source_combine(
+    float* w_rhs, size_t siz_icmp, int count, const int* index,
+    rk_combine_t comb) {
+  if (comb.stage_kind < 0 || count <= 0 || index == nullptr) return;
+  dim3 block(256);
+  dim3 grid(static_cast<unsigned>((count + 255) / 256));
+  source_combine_kernel<<<grid, block>>>(
+      w_rhs, siz_icmp, count, index, comb);
+  CUDACHECK(cudaGetLastError());
+}
+
+void sv_curv_col_ablexp_apply(
+    float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk1, int ni, int nj, int nk,
+    const float* Ex, const float* Ey, const float* Ez, int enabled) {
+  if (!enabled || Ex == nullptr || Ey == nullptr || Ez == nullptr) return;
+  dim3 block(8, 8, 4);
+  dim3 grid((ni + block.x - 1) / block.x,
+            (nj + block.y - 1) / block.y,
+            (nk + block.z - 1) / block.z);
+  ablexp_apply_kernel<<<grid, block>>>(
+      w_end, siz_icmp, siz_iy, siz_iz,
+      ni1, nj1, nk1, ni, nj, nk, Ex, Ey, Ez);
+  CUDACHECK(cudaGetLastError());
+}
