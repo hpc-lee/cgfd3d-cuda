@@ -10,6 +10,7 @@
 #include "constants.hpp"
 #include "cuda_common.h"
 #include "inner_drp.cuh"
+#include "scaled_views.cuh"
 #include "medium_view.hpp"
 
 namespace {
@@ -25,8 +26,9 @@ using cgfd3d::kCmpVx;
 using cgfd3d::kCmpVy;
 using cgfd3d::kCmpVz;
 
+template <typename Arr>
 __device__ __forceinline__ float drp_deriv(
-    const float* __restrict__ f, size_t iptr, int dir, int axis,
+    const Arr& f, size_t iptr, int dir, int axis,
     size_t siz_iy, size_t siz_iz) {
   return fd_drp_axis(f, iptr, dir, axis, siz_iy, siz_iz);
 }
@@ -35,8 +37,9 @@ struct StressRate {
   float xx, yy, zz, xy, xz, yz;
 };
 
+template <bool UseFP16>
 __device__ __forceinline__ StressRate stress_vti_dir(
-    const MediumView& mv, size_t iptr,
+    const cgfd3d::ScaledMediumView<UseFP16>& mv, size_t iptr,
     float m0, float m1, float m2,
     float dVx, float dVy, float dVz) {
   const float c11 = mv.c11[iptr];
@@ -55,8 +58,9 @@ __device__ __forceinline__ StressRate stress_vti_dir(
   return s;
 }
 
+template <bool UseFP16>
 __device__ __forceinline__ StressRate stress_aniso_dir(
-    const MediumView& mv, size_t iptr,
+    const cgfd3d::ScaledMediumView<UseFP16>& mv, size_t iptr,
     float m0, float m1, float m2,
     float dVx, float dVy, float dVz) {
   const float c11 = mv.c11[iptr], c12 = mv.c12[iptr],
@@ -96,22 +100,37 @@ __device__ __forceinline__ StressRate stress_aniso_dir(
 // ---------------------------------------------------------------------------
 // Free-surface traction image (velocities, top face z2) -- shared elastic
 // ---------------------------------------------------------------------------
+template <bool UseFP16>
 __device__ __forceinline__ void free_timg_column(
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int nk2, int ix, int iy,
-    const float* __restrict__ Txx, const float* __restrict__ Tyy,
-    const float* __restrict__ Tzz, const float* __restrict__ Txy,
-    const float* __restrict__ Txz, const float* __restrict__ Tyz,
-    float* __restrict__ hVx, float* __restrict__ hVy,
-    float* __restrict__ hVz,
-    const float* __restrict__ xi_x, const float* __restrict__ xi_y,
-    const float* __restrict__ xi_z,
-    const float* __restrict__ eta_x, const float* __restrict__ eta_y,
-    const float* __restrict__ eta_z,
-    const float* __restrict__ zeta_x, const float* __restrict__ zeta_y,
-    const float* __restrict__ zeta_z,
-    const float* __restrict__ jac, const float* __restrict__ slw,
-    int dir_x, int dir_y, int dir_z, int fdz_last, rk_combine_t comb) {
+    const cgfd3d::BaseWave<UseFP16, true>& cur,
+    cgfd3d::BaseWave<UseFP16, false>& rhs,
+    const cgfd3d::ScaledMetric<UseFP16>& met,
+    const cgfd3d::ScaledMediumView<UseFP16>& smv,
+    int dir_x, int dir_y, int dir_z, int fdz_last, rk_combine_t comb,
+    const float* scales) {
+  auto Txx = cur.Txx;
+  auto Tyy = cur.Tyy;
+  auto Tzz = cur.Tzz;
+  auto Txy = cur.Txy;
+  auto Txz = cur.Txz;
+  auto Tyz = cur.Tyz;
+  auto hVx = rhs.Vx;
+  auto hVy = rhs.Vy;
+  auto hVz = rhs.Vz;
+  auto xi_x = met.xi_x;
+  auto xi_y = met.xi_y;
+  auto xi_z = met.xi_z;
+  auto eta_x = met.eta_x;
+  auto eta_y = met.eta_y;
+  auto eta_z = met.eta_z;
+  auto zeta_x = met.zeta_x;
+  auto zeta_y = met.zeta_y;
+  auto zeta_z = met.zeta_z;
+  auto jac = met.jac;
+  auto slw = smv.slw;
+
   const float* __restrict__ cx = c_drp_coef + dir_x * 5;
   const float* __restrict__ cy = c_drp_coef + dir_y * 5;
   const float* __restrict__ cz = c_drp_coef + dir_z * 5;
@@ -224,9 +243,9 @@ __device__ __forceinline__ void free_timg_column(
     if (comb.stage_kind >= 0 &&
         (comb.source_mask == nullptr ||
          (comb.source_mask[iptr] & 3) == 0)) {
-      rk_combine_comp(comb, kCmpVx, siz_icmp, iptr, outVx);
-      rk_combine_comp(comb, kCmpVy, siz_icmp, iptr, outVy);
-      rk_combine_comp(comb, kCmpVz, siz_icmp, iptr, outVz);
+      rk_combine_comp<UseFP16>(comb, scales, kCmpVx, siz_icmp, iptr, outVx);
+      rk_combine_comp<UseFP16>(comb, scales, kCmpVy, siz_icmp, iptr, outVy);
+      rk_combine_comp<UseFP16>(comb, scales, kCmpVz, siz_icmp, iptr, outVz);
     }
   }
 }
@@ -234,22 +253,35 @@ __device__ __forceinline__ void free_timg_column(
 // ---------------------------------------------------------------------------
 // Free-surface vlow (stresses, top three layers) for elastic media
 // ---------------------------------------------------------------------------
+template <bool UseFP16>
 __device__ __forceinline__ void free_vlow_column(
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk2, int ix, int iy,
-    const float* __restrict__ Vx, const float* __restrict__ Vy,
-    const float* __restrict__ Vz,
-    float* __restrict__ hTxx, float* __restrict__ hTyy,
-    float* __restrict__ hTzz, float* __restrict__ hTxy,
-    float* __restrict__ hTxz, float* __restrict__ hTyz,
-    const float* __restrict__ xi_x, const float* __restrict__ xi_y,
-    const float* __restrict__ xi_z,
-    const float* __restrict__ eta_x, const float* __restrict__ eta_y,
-    const float* __restrict__ eta_z,
-    const float* __restrict__ zeta_x, const float* __restrict__ zeta_y,
-    const float* __restrict__ zeta_z,
-    const MediumView& mv,
-    int dir_x, int dir_y, int dir_z, rk_combine_t comb) {
+    const cgfd3d::BaseWave<UseFP16, true>& cur,
+    cgfd3d::BaseWave<UseFP16, false>& rhs,
+    const cgfd3d::ScaledMetric<UseFP16>& met,
+    const cgfd3d::ScaledMediumView<UseFP16>& mv,
+    int dir_x, int dir_y, int dir_z, rk_combine_t comb,
+    const float* scales) {
+  auto Vx = cur.Vx;
+  auto Vy = cur.Vy;
+  auto Vz = cur.Vz;
+  auto hTxx = rhs.Txx;
+  auto hTyy = rhs.Tyy;
+  auto hTzz = rhs.Tzz;
+  auto hTxy = rhs.Txy;
+  auto hTxz = rhs.Txz;
+  auto hTyz = rhs.Tyz;
+  auto xi_x = met.xi_x;
+  auto xi_y = met.xi_y;
+  auto xi_z = met.xi_z;
+  auto eta_x = met.eta_x;
+  auto eta_y = met.eta_y;
+  auto eta_z = met.eta_z;
+  auto zeta_x = met.zeta_x;
+  auto zeta_y = met.zeta_y;
+  auto zeta_z = met.zeta_z;
+
   const size_t base_ij = static_cast<size_t>(ix + ni1)
                        + static_cast<size_t>(iy + nj1) * siz_iy;
   for (int n = 0; n < 3; ++n) {
@@ -285,11 +317,11 @@ __device__ __forceinline__ void free_vlow_column(
 
     float outTxx, outTyy, outTzz, outTxy, outTxz, outTyz;
     if (mv.kind == 3) {
-      const StressRate sx = stress_vti_dir(mv, iptr, xix, xiy, xiz,
+      const StressRate sx = stress_vti_dir<UseFP16>(mv, iptr, xix, xiy, xiz,
                                            DxVx, DxVy, DxVz);
-      const StressRate sy = stress_vti_dir(mv, iptr, etx, ety, etz,
+      const StressRate sy = stress_vti_dir<UseFP16>(mv, iptr, etx, ety, etz,
                                            DyVx, DyVy, DyVz);
-      const StressRate sz = stress_vti_dir(mv, iptr, ztx, zty, ztz,
+      const StressRate sz = stress_vti_dir<UseFP16>(mv, iptr, ztx, zty, ztz,
                                            DzVx, DzVy, DzVz);
       outTxx = (sx.xx + sy.xx) + sz.xx;
       outTyy = (sx.yy + sy.yy) + sz.yy;
@@ -298,11 +330,11 @@ __device__ __forceinline__ void free_vlow_column(
       outTxz = (sx.xz + sy.xz) + sz.xz;
       outTyz = (sx.yz + sy.yz) + sz.yz;
     } else if (mv.kind == 4) {
-      const StressRate sx = stress_aniso_dir(mv, iptr, xix, xiy, xiz,
+      const StressRate sx = stress_aniso_dir<UseFP16>(mv, iptr, xix, xiy, xiz,
                                              DxVx, DxVy, DxVz);
-      const StressRate sy = stress_aniso_dir(mv, iptr, etx, ety, etz,
+      const StressRate sy = stress_aniso_dir<UseFP16>(mv, iptr, etx, ety, etz,
                                              DyVx, DyVy, DyVz);
-      const StressRate sz = stress_aniso_dir(mv, iptr, ztx, zty, ztz,
+      const StressRate sz = stress_aniso_dir<UseFP16>(mv, iptr, ztx, zty, ztz,
                                              DzVx, DzVy, DzVz);
       outTxx = (sx.xx + sy.xx) + sz.xx;
       outTyy = (sx.yy + sy.yy) + sz.yy;
@@ -343,12 +375,12 @@ __device__ __forceinline__ void free_vlow_column(
     if (comb.stage_kind >= 0 &&
         (comb.source_mask == nullptr ||
          (comb.source_mask[iptr] & 3) == 0)) {
-      rk_combine_comp(comb, kCmpTxx, siz_icmp, iptr, outTxx);
-      rk_combine_comp(comb, kCmpTyy, siz_icmp, iptr, outTyy);
-      rk_combine_comp(comb, kCmpTzz, siz_icmp, iptr, outTzz);
-      rk_combine_comp(comb, kCmpTxy, siz_icmp, iptr, outTxy);
-      rk_combine_comp(comb, kCmpTxz, siz_icmp, iptr, outTxz);
-      rk_combine_comp(comb, kCmpTyz, siz_icmp, iptr, outTyz);
+      rk_combine_comp<UseFP16>(comb, scales, kCmpTxx, siz_icmp, iptr, outTxx);
+      rk_combine_comp<UseFP16>(comb, scales, kCmpTyy, siz_icmp, iptr, outTyy);
+      rk_combine_comp<UseFP16>(comb, scales, kCmpTzz, siz_icmp, iptr, outTzz);
+      rk_combine_comp<UseFP16>(comb, scales, kCmpTxy, siz_icmp, iptr, outTxy);
+      rk_combine_comp<UseFP16>(comb, scales, kCmpTxz, siz_icmp, iptr, outTxz);
+      rk_combine_comp<UseFP16>(comb, scales, kCmpTyz, siz_icmp, iptr, outTyz);
     }
   }
 }
@@ -356,6 +388,7 @@ __device__ __forceinline__ void free_vlow_column(
 // ---------------------------------------------------------------------------
 // Source injection (force + moment)
 // ---------------------------------------------------------------------------
+template <bool UseFP16>
 __device__ __forceinline__ void inject_source(
     size_t siz_icmp, int src_total_number, int src_max_nt,
     int src_max_stage, int src_max_ext, int src_it, int src_istage,
@@ -369,7 +402,7 @@ __device__ __forceinline__ void inject_source(
     const float* __restrict__ src_Mzz, const float* __restrict__ src_Mxy,
     const float* __restrict__ src_Mxz, const float* __restrict__ src_Myz,
     const float* __restrict__ jac, const float* __restrict__ slw,
-    float* __restrict__ w_rhs, int src_idx) {
+    float* __restrict__ w_rhs, int src_idx, const float* scales) {
   if (src_idx >= src_total_number) return;
   const int it_start = src_it_begin[src_idx];
   const int it_end = src_it_end[src_idx];
@@ -393,42 +426,45 @@ __device__ __forceinline__ void inject_source(
       Mxy = src_Mxy[base]; Mxz = src_Mxz[base]; Myz = src_Myz[base];
     }
   }
-  float* __restrict__ hVx = w_rhs + kCmpVx * siz_icmp;
-  float* __restrict__ hVy = w_rhs + kCmpVy * siz_icmp;
-  float* __restrict__ hVz = w_rhs + kCmpVz * siz_icmp;
-  float* __restrict__ hP = w_rhs + kCmpTxx * siz_icmp;
-  float* __restrict__ hTxx = w_rhs + kCmpTxx * siz_icmp;
-  float* __restrict__ hTyy = w_rhs + kCmpTyy * siz_icmp;
-  float* __restrict__ hTzz = w_rhs + kCmpTzz * siz_icmp;
-  float* __restrict__ hTxy = w_rhs + kCmpTxy * siz_icmp;
-  float* __restrict__ hTxz = w_rhs + kCmpTxz * siz_icmp;
-  float* __restrict__ hTyz = w_rhs + kCmpTyz * siz_icmp;
+  const cgfd3d::BaseWave<UseFP16, false> rhs(w_rhs, siz_icmp, scales);
+  auto hVx = rhs.Vx;
+  auto hVy = rhs.Vy;
+  auto hVz = rhs.Vz;
+  auto hP = rhs.Txx;
+  auto hTxx = rhs.Txx;
+  auto hTyy = rhs.Tyy;
+  auto hTzz = rhs.Tzz;
+  auto hTxy = rhs.Txy;
+  auto hTxz = rhs.Txz;
+  auto hTyz = rhs.Tyz;
+  auto jac_a = make_cview<UseFP16>(jac, scales_metric(scales, 0));
+  auto slw_a = make_cview<UseFP16>(slw, scales_medium(scales, 0));
   for (int ie = 0; ie < src_ext_num[src_idx]; ++ie) {
     const int iptr = pindx[ie];
     const float coef = pcoef[ie];
     if (src_force_actived == 1) {
-      const float V = coef * slw[iptr] / jac[iptr];
-      atomicAdd(&hVx[iptr], fx * V);
-      atomicAdd(&hVy[iptr], fy * V);
-      atomicAdd(&hVz[iptr], fz * V);
+      const float V = coef * slw_a[iptr] / jac_a[iptr];
+      scaled_atomic_add<UseFP16>(hVx, iptr, fx * V);
+      scaled_atomic_add<UseFP16>(hVy, iptr, fy * V);
+      scaled_atomic_add<UseFP16>(hVz, iptr, fz * V);
     }
     if (src_moment_actived == 1) {
-      const float rjac = coef / jac[iptr];
+      const float rjac = coef / jac_a[iptr];
       if (is_acoustic) {
-        atomicAdd(&hP[iptr], -Mxx * rjac);
+        scaled_atomic_add<UseFP16>(hP, iptr, -Mxx * rjac);
       } else {
-        atomicAdd(&hTxx[iptr], -Mxx * rjac);
-        atomicAdd(&hTyy[iptr], -Myy * rjac);
-        atomicAdd(&hTzz[iptr], -Mzz * rjac);
-        atomicAdd(&hTxy[iptr], -Mxy * rjac);
-        atomicAdd(&hTxz[iptr], -Mxz * rjac);
-        atomicAdd(&hTyz[iptr], -Myz * rjac);
+        scaled_atomic_add<UseFP16>(hTxx, iptr, -Mxx * rjac);
+        scaled_atomic_add<UseFP16>(hTyy, iptr, -Myy * rjac);
+        scaled_atomic_add<UseFP16>(hTzz, iptr, -Mzz * rjac);
+        scaled_atomic_add<UseFP16>(hTxy, iptr, -Mxy * rjac);
+        scaled_atomic_add<UseFP16>(hTxz, iptr, -Mxz * rjac);
+        scaled_atomic_add<UseFP16>(hTyz, iptr, -Myz * rjac);
       }
     }
   }
 }
 
-template <bool WithFree>
+template <bool WithFree, bool UseFP16>
 __global__ void __launch_bounds__(64) boundary_free_kernel(
     float* w_cur, float* w_rhs,
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
@@ -437,7 +473,7 @@ __global__ void __launch_bounds__(64) boundary_free_kernel(
     const float* eta_x, const float* eta_y, const float* eta_z,
     const float* zeta_x, const float* zeta_y, const float* zeta_z,
     MediumView mv, int dir_x, int dir_y, int dir_z, rk_combine_t comb,
-    int fdz_last_indx, int fb_grid_x) {
+    int fdz_last_indx, int fb_grid_x, const float* scales) {
   if constexpr (!WithFree) return;
   const int bid = static_cast<int>(blockIdx.x);
   const int bx = bid % fb_grid_x;
@@ -445,36 +481,39 @@ __global__ void __launch_bounds__(64) boundary_free_kernel(
   const int ix = bx * blockDim.x + threadIdx.x;
   const int iy = by * blockDim.y + threadIdx.y;
   if (ix >= ni || iy >= nj) return;
-  const float* Txx = w_cur + kCmpTxx * siz_icmp;
-  const float* Tyy = w_cur + kCmpTyy * siz_icmp;
-  const float* Tzz = w_cur + kCmpTzz * siz_icmp;
-  const float* Txy = w_cur + kCmpTxy * siz_icmp;
-  const float* Txz = w_cur + kCmpTxz * siz_icmp;
-  const float* Tyz = w_cur + kCmpTyz * siz_icmp;
-  const float* Vx = w_cur + kCmpVx * siz_icmp;
-  const float* Vy = w_cur + kCmpVy * siz_icmp;
-  const float* Vz = w_cur + kCmpVz * siz_icmp;
-  float* hVx = w_rhs + kCmpVx * siz_icmp;
-  float* hVy = w_rhs + kCmpVy * siz_icmp;
-  float* hVz = w_rhs + kCmpVz * siz_icmp;
-  float* hTxx = w_rhs + kCmpTxx * siz_icmp;
-  float* hTyy = w_rhs + kCmpTyy * siz_icmp;
-  float* hTzz = w_rhs + kCmpTzz * siz_icmp;
-  float* hTxy = w_rhs + kCmpTxy * siz_icmp;
-  float* hTxz = w_rhs + kCmpTxz * siz_icmp;
-  float* hTyz = w_rhs + kCmpTyz * siz_icmp;
+  const cgfd3d::BaseWave<UseFP16, true> cur(w_cur, siz_icmp, scales);
+  cgfd3d::BaseWave<UseFP16, false> rhs(w_rhs, siz_icmp, scales);
+  const cgfd3d::ScaledMetric<UseFP16> met(
+      mv.jac, xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+      zeta_x, zeta_y, zeta_z, scales);
+  const cgfd3d::ScaledMediumView<UseFP16> smv(mv, scales);
+  auto Txx = cur.Txx;
+  auto Tyy = cur.Tyy;
+  auto Tzz = cur.Tzz;
+  auto Txy = cur.Txy;
+  auto Txz = cur.Txz;
+  auto Tyz = cur.Tyz;
+  auto Vx = cur.Vx;
+  auto Vy = cur.Vy;
+  auto Vz = cur.Vz;
+  auto hVx = rhs.Vx;
+  auto hVy = rhs.Vy;
+  auto hVz = rhs.Vz;
+  auto hTxx = rhs.Txx;
+  auto hTyy = rhs.Tyy;
+  auto hTzz = rhs.Tzz;
+  auto hTxy = rhs.Txy;
+  auto hTxz = rhs.Txz;
+  auto hTyz = rhs.Tyz;
   (void)nk;
-  free_timg_column(siz_icmp, siz_iy, siz_iz, ni1, nj1, nk1, nk2,
-                   ix, iy, Txx, Tyy, Tzz, Txy, Txz, Tyz,
-                   hVx, hVy, hVz,
-                   xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
-                   zeta_x, zeta_y, zeta_z, mv.jac, mv.slw,
-                   dir_x, dir_y, dir_z, fdz_last_indx, comb);
-  free_vlow_column(siz_icmp, siz_iy, siz_iz, ni1, nj1, nk2, ix, iy,
-                   Vx, Vy, Vz, hTxx, hTyy, hTzz, hTxy, hTxz, hTyz,
-                   xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
-                   zeta_x, zeta_y, zeta_z, mv,
-                   dir_x, dir_y, dir_z, comb);
+  free_timg_column<UseFP16>(
+      siz_icmp, siz_iy, siz_iz, ni1, nj1, nk1, nk2,
+      ix, iy, cur, rhs, met, smv,
+      dir_x, dir_y, dir_z, fdz_last_indx, comb, scales);
+  free_vlow_column<UseFP16>(
+      siz_icmp, siz_iy, siz_iz, ni1, nj1, nk2, ix, iy,
+      cur, rhs, met, smv,
+      dir_x, dir_y, dir_z, comb, scales);
 }
 
 __global__ void __launch_bounds__(256) source_inject_kernel(
@@ -488,35 +527,54 @@ __global__ void __launch_bounds__(256) source_inject_kernel(
     const float* src_ext_coef,
     const float* src_Fx, const float* src_Fy, const float* src_Fz,
     const float* src_Mxx, const float* src_Myy, const float* src_Mzz,
-    const float* src_Mxy, const float* src_Mxz, const float* src_Myz) {
+    const float* src_Mxy, const float* src_Mxz, const float* src_Myz,
+    int quantized, const float* scales) {
   const int tid = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
-  inject_source(
-      siz_icmp, src_total_number, src_max_nt, src_max_stage,
-      src_max_ext, src_it, src_istage,
-      src_force_actived, src_moment_actived, is_acoustic,
-      src_it_begin, src_it_end, src_ext_num, src_ext_indx,
-      src_ext_coef, src_Fx, src_Fy, src_Fz,
-      src_Mxx, src_Myy, src_Mzz, src_Mxy, src_Mxz, src_Myz,
-      jac, slw, w_rhs, tid);
+  if (quantized) {
+    inject_source<true>(
+        siz_icmp, src_total_number, src_max_nt, src_max_stage,
+        src_max_ext, src_it, src_istage,
+        src_force_actived, src_moment_actived, is_acoustic,
+        src_it_begin, src_it_end, src_ext_num, src_ext_indx,
+        src_ext_coef, src_Fx, src_Fy, src_Fz,
+        src_Mxx, src_Myy, src_Mzz, src_Mxy, src_Mxz, src_Myz,
+        jac, slw, w_rhs, tid, scales);
+  } else {
+    inject_source<false>(
+        siz_icmp, src_total_number, src_max_nt, src_max_stage,
+        src_max_ext, src_it, src_istage,
+        src_force_actived, src_moment_actived, is_acoustic,
+        src_it_begin, src_it_end, src_ext_num, src_ext_indx,
+        src_ext_coef, src_Fx, src_Fy, src_Fz,
+        src_Mxx, src_Myy, src_Mzz, src_Mxy, src_Mxz, src_Myz,
+        jac, slw, w_rhs, tid, scales);
+  }
 }
 
 // ---------------------------------------------------------------------------
 // CFS-PML
 // ---------------------------------------------------------------------------
+template <bool UseFP16>
 __device__ __forceinline__ void apply_pml_face_point(
     const PmlFaceDesc& fd, size_t lx, size_t ly, size_t lz,
-    float* __restrict__ w_cur, float* __restrict__ w_rhs,
+    const cgfd3d::BaseWave<UseFP16, true>& cur,
+    cgfd3d::BaseWave<UseFP16, false>& rhs,
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
-    const float* __restrict__ xi_x, const float* __restrict__ xi_y,
-    const float* __restrict__ xi_z,
-    const float* __restrict__ eta_x, const float* __restrict__ eta_y,
-    const float* __restrict__ eta_z,
-    const float* __restrict__ zeta_x, const float* __restrict__ zeta_y,
-    const float* __restrict__ zeta_z,
-    const MediumView& mv, int nbase,
+    const cgfd3d::ScaledMetric<UseFP16>& met,
+    const cgfd3d::ScaledMediumView<UseFP16>& mv, int nbase,
     int dir_x, int dir_y, int dir_z, rk_combine_t comb,
     const float* aux_pre, float* aux_tmp, float* aux_end,
-    int top_free, int nk2) {
+    int top_free, int nk2, const float* scales) {
+  auto xi_x = met.xi_x;
+  auto xi_y = met.xi_y;
+  auto xi_z = met.xi_z;
+  auto eta_x = met.eta_x;
+  auto eta_y = met.eta_y;
+  auto eta_z = met.eta_z;
+  auto zeta_x = met.zeta_x;
+  auto zeta_y = met.zeta_y;
+  auto zeta_z = met.zeta_z;
+
   const size_t iptr = static_cast<size_t>(lx + fd.abs_ni1)
                     + static_cast<size_t>(ly + fd.abs_nj1) * siz_iy
                     + static_cast<size_t>(lz + fd.abs_nk1) * siz_iz;
@@ -542,14 +600,14 @@ __device__ __forceinline__ void apply_pml_face_point(
   }
 
   if (mv.kind == 1) {
-    const float* __restrict__ Vx = w_cur + kCmpVx * siz_icmp;
-    const float* __restrict__ Vy = w_cur + kCmpVy * siz_icmp;
-    const float* __restrict__ Vz = w_cur + kCmpVz * siz_icmp;
-    const float* __restrict__ P = w_cur + kCmpTxx * siz_icmp;
-    float* __restrict__ hVx = w_rhs + kCmpVx * siz_icmp;
-    float* __restrict__ hVy = w_rhs + kCmpVy * siz_icmp;
-    float* __restrict__ hVz = w_rhs + kCmpVz * siz_icmp;
-    float* __restrict__ hP = w_rhs + kCmpTxx * siz_icmp;
+    auto Vx = cur.Vx;
+    auto Vy = cur.Vy;
+    auto Vz = cur.Vz;
+    auto P = cur.Txx;
+    auto hVx = rhs.Vx;
+    auto hVy = rhs.Vy;
+    auto hVz = rhs.Vz;
+    auto hP = rhs.Txx;
     const float* pml_Vx = fd.aux_cur + kCmpVx * aux_siz;
     const float* pml_Vy = fd.aux_cur + kCmpVy * aux_siz;
     const float* pml_Vz = fd.aux_cur + kCmpVz * aux_siz;
@@ -582,32 +640,32 @@ __device__ __forceinline__ void apply_pml_face_point(
       ca.tmp = aux_tmp + fd.layer_offset;
       ca.end = aux_end + fd.layer_offset;
       ca.source_mask = nullptr;
-      rk_combine_comp(ca, kCmpVx, aux_siz, iptr_a, pml_hVx[iptr_a]);
-      rk_combine_comp(ca, kCmpVy, aux_siz, iptr_a, pml_hVy[iptr_a]);
-      rk_combine_comp(ca, kCmpVz, aux_siz, iptr_a, pml_hVz[iptr_a]);
-      rk_combine_comp(ca, kCmpTxx, aux_siz, iptr_a, pml_hP[iptr_a]);
+      rk_combine_comp_raw(ca, kCmpVx, aux_siz, iptr_a, pml_hVx[iptr_a]);
+      rk_combine_comp_raw(ca, kCmpVy, aux_siz, iptr_a, pml_hVy[iptr_a]);
+      rk_combine_comp_raw(ca, kCmpVz, aux_siz, iptr_a, pml_hVz[iptr_a]);
+      rk_combine_comp_raw(ca, kCmpTxx, aux_siz, iptr_a, pml_hP[iptr_a]);
     }
     return;
   }
 
-  const float* __restrict__ Vx = w_cur + kCmpVx * siz_icmp;
-  const float* __restrict__ Vy = w_cur + kCmpVy * siz_icmp;
-  const float* __restrict__ Vz = w_cur + kCmpVz * siz_icmp;
-  const float* __restrict__ Txx = w_cur + kCmpTxx * siz_icmp;
-  const float* __restrict__ Tyy = w_cur + kCmpTyy * siz_icmp;
-  const float* __restrict__ Tzz = w_cur + kCmpTzz * siz_icmp;
-  const float* __restrict__ Txy = w_cur + kCmpTxy * siz_icmp;
-  const float* __restrict__ Txz = w_cur + kCmpTxz * siz_icmp;
-  const float* __restrict__ Tyz = w_cur + kCmpTyz * siz_icmp;
-  float* __restrict__ hVx = w_rhs + kCmpVx * siz_icmp;
-  float* __restrict__ hVy = w_rhs + kCmpVy * siz_icmp;
-  float* __restrict__ hVz = w_rhs + kCmpVz * siz_icmp;
-  float* __restrict__ hTxx = w_rhs + kCmpTxx * siz_icmp;
-  float* __restrict__ hTyy = w_rhs + kCmpTyy * siz_icmp;
-  float* __restrict__ hTzz = w_rhs + kCmpTzz * siz_icmp;
-  float* __restrict__ hTxy = w_rhs + kCmpTxy * siz_icmp;
-  float* __restrict__ hTxz = w_rhs + kCmpTxz * siz_icmp;
-  float* __restrict__ hTyz = w_rhs + kCmpTyz * siz_icmp;
+  auto Vx = cur.Vx;
+  auto Vy = cur.Vy;
+  auto Vz = cur.Vz;
+  auto Txx = cur.Txx;
+  auto Tyy = cur.Tyy;
+  auto Tzz = cur.Tzz;
+  auto Txy = cur.Txy;
+  auto Txz = cur.Txz;
+  auto Tyz = cur.Tyz;
+  auto hVx = rhs.Vx;
+  auto hVy = rhs.Vy;
+  auto hVz = rhs.Vz;
+  auto hTxx = rhs.Txx;
+  auto hTyy = rhs.Tyy;
+  auto hTzz = rhs.Tzz;
+  auto hTxy = rhs.Txy;
+  auto hTxz = rhs.Txz;
+  auto hTyz = rhs.Tyz;
 
   const float* pml_Vx = fd.aux_cur + kCmpVx * aux_siz;
   const float* pml_Vy = fd.aux_cur + kCmpVy * aux_siz;
@@ -645,9 +703,9 @@ __device__ __forceinline__ void apply_pml_face_point(
 
   StressRate st;
   if (mv.kind == 3) {
-    st = stress_vti_dir(mv, iptr, m0, m1, m2, D1Vx, D1Vy, D1Vz);
+    st = stress_vti_dir<UseFP16>(mv, iptr, m0, m1, m2, D1Vx, D1Vy, D1Vz);
   } else if (mv.kind == 4) {
-    st = stress_aniso_dir(mv, iptr, m0, m1, m2, D1Vx, D1Vy, D1Vz);
+    st = stress_aniso_dir<UseFP16>(mv, iptr, m0, m1, m2, D1Vx, D1Vy, D1Vz);
   } else {
     const float lam_l = mv.lambda[iptr];
     const float mu_l = mv.mu[iptr];
@@ -697,9 +755,9 @@ __device__ __forceinline__ void apply_pml_face_point(
                   ztz = zeta_z[iptr];
       StressRate fs;
       if (mv.kind == 3) {
-        fs = stress_vti_dir(mv, iptr, ztx, zty, ztz, dzVx, dzVy, dzVz);
+        fs = stress_vti_dir<UseFP16>(mv, iptr, ztx, zty, ztz, dzVx, dzVy, dzVz);
       } else if (mv.kind == 4) {
-        fs = stress_aniso_dir(mv, iptr, ztx, zty, ztz, dzVx, dzVy, dzVz);
+        fs = stress_aniso_dir<UseFP16>(mv, iptr, ztx, zty, ztz, dzVx, dzVy, dzVz);
       } else {
         const float lam_l = mv.lambda[iptr];
         const float mu_l = mv.mu[iptr];
@@ -735,20 +793,21 @@ __device__ __forceinline__ void apply_pml_face_point(
     ca.tmp = aux_tmp + fd.layer_offset;
     ca.end = aux_end + fd.layer_offset;
     ca.source_mask = nullptr;
-    rk_combine_comp(ca, kCmpVx, aux_siz, iptr_a, pml_hVx[iptr_a]);
-    rk_combine_comp(ca, kCmpVy, aux_siz, iptr_a, pml_hVy[iptr_a]);
-    rk_combine_comp(ca, kCmpVz, aux_siz, iptr_a, pml_hVz[iptr_a]);
-    rk_combine_comp(ca, kCmpTxx, aux_siz, iptr_a, pml_hTxx[iptr_a]);
-    rk_combine_comp(ca, kCmpTyy, aux_siz, iptr_a, pml_hTyy[iptr_a]);
-    rk_combine_comp(ca, kCmpTzz, aux_siz, iptr_a, pml_hTzz[iptr_a]);
-    rk_combine_comp(ca, kCmpTxy, aux_siz, iptr_a, pml_hTxy[iptr_a]);
-    rk_combine_comp(ca, kCmpTxz, aux_siz, iptr_a, pml_hTxz[iptr_a]);
-    rk_combine_comp(ca, kCmpTyz, aux_siz, iptr_a, pml_hTyz[iptr_a]);
+    rk_combine_comp_raw(ca, kCmpVx, aux_siz, iptr_a, pml_hVx[iptr_a]);
+    rk_combine_comp_raw(ca, kCmpVy, aux_siz, iptr_a, pml_hVy[iptr_a]);
+    rk_combine_comp_raw(ca, kCmpVz, aux_siz, iptr_a, pml_hVz[iptr_a]);
+    rk_combine_comp_raw(ca, kCmpTxx, aux_siz, iptr_a, pml_hTxx[iptr_a]);
+    rk_combine_comp_raw(ca, kCmpTyy, aux_siz, iptr_a, pml_hTyy[iptr_a]);
+    rk_combine_comp_raw(ca, kCmpTzz, aux_siz, iptr_a, pml_hTzz[iptr_a]);
+    rk_combine_comp_raw(ca, kCmpTxy, aux_siz, iptr_a, pml_hTxy[iptr_a]);
+    rk_combine_comp_raw(ca, kCmpTxz, aux_siz, iptr_a, pml_hTxz[iptr_a]);
+    rk_combine_comp_raw(ca, kCmpTyz, aux_siz, iptr_a, pml_hTyz[iptr_a]);
   }
   (void)nbase;
 }
 
-__global__ void __launch_bounds__(256) boundary_pml_kernel(
+template <bool UseFP16>
+__device__ __forceinline__ void boundary_pml_body(
     float* w_cur, float* w_rhs,
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     const float* xi_x, const float* xi_y, const float* xi_z,
@@ -757,7 +816,16 @@ __global__ void __launch_bounds__(256) boundary_pml_kernel(
     MediumView mv, int nbase,
     int dir_x, int dir_y, int dir_z, rk_combine_t comb,
     const float* aux_pre, float* aux_tmp, float* aux_end,
-    PmlLaunchDesc pml, int top_free, int nk2) {
+    PmlLaunchDesc pml, int top_free, int nk2,
+    const float* scales) {
+
+  const cgfd3d::BaseWave<UseFP16, true> cur(w_cur, siz_icmp, scales);
+  cgfd3d::BaseWave<UseFP16, false> rhs(w_rhs, siz_icmp, scales);
+  const cgfd3d::ScaledMetric<UseFP16> met(
+      nullptr, xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+      zeta_x, zeta_y, zeta_z, scales);
+  const cgfd3d::ScaledMediumView<UseFP16> smv(mv, scales);
+
   const int bid = static_cast<int>(blockIdx.x);
   int f = 0;
   while (f < pml.nfaces) {
@@ -799,12 +867,11 @@ __global__ void __launch_bounds__(256) boundary_pml_kernel(
       const size_t gx = static_cast<size_t>(ai - e.abs_ni1);
       const size_t gy = static_cast<size_t>(aj - e.abs_nj1);
       const size_t gz = static_cast<size_t>(ak - e.abs_nk1);
-      apply_pml_face_point(
-          e, gx, gy, gz, w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
-          xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
-          zeta_x, zeta_y, zeta_z, mv, nbase,
+      apply_pml_face_point<UseFP16>(
+          e, gx, gy, gz, cur, rhs, siz_icmp, siz_iy, siz_iz,
+          met, smv, nbase,
           dir_x, dir_y, dir_z, comb, aux_pre, aux_tmp, aux_end,
-          top_free, nk2);
+          top_free, nk2, scales);
     }
   }
   if (comb.stage_kind >= 0) {
@@ -813,24 +880,58 @@ __global__ void __launch_bounds__(256) boundary_pml_kernel(
                       + static_cast<size_t>(ak) * siz_iz;
     if (comb.source_mask == nullptr ||
         (comb.source_mask[iptr] & 1) == 0) {
-      rk_combine_base_from_rhs(comb, w_rhs, siz_icmp, iptr, nbase);
+      rk_combine_base_from_rhs<UseFP16>(
+          comb, scales, w_rhs, siz_icmp, iptr, nbase);
     }
+  }
+}
+
+__global__ void __launch_bounds__(256) boundary_pml_kernel(
+    float* w_cur, float* w_rhs,
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    const float* xi_x, const float* xi_y, const float* xi_z,
+    const float* eta_x, const float* eta_y, const float* eta_z,
+    const float* zeta_x, const float* zeta_y, const float* zeta_z,
+    MediumView mv, int nbase,
+    int dir_x, int dir_y, int dir_z, rk_combine_t comb,
+    const float* aux_pre, float* aux_tmp, float* aux_end,
+    PmlLaunchDesc pml, int top_free, int nk2,
+    int quantized, const float* scales) {
+  if (quantized) {
+    boundary_pml_body<true>(
+        w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+        xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
+        mv, nbase, dir_x, dir_y, dir_z, comb, aux_pre, aux_tmp, aux_end,
+        pml, top_free, nk2, scales);
+  } else {
+    boundary_pml_body<false>(
+        w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+        xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
+        mv, nbase, dir_x, dir_y, dir_z, comb, aux_pre, aux_tmp, aux_end,
+        pml, top_free, nk2, scales);
   }
 }
 
 __global__ void __launch_bounds__(256) source_combine_kernel(
     float* w_rhs, size_t siz_icmp, int nbase, int count,
-    const int* index, rk_combine_t comb) {
+    const int* index, rk_combine_t comb,
+    int quantized, const float* scales) {
   const int tid = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (tid >= count) return;
   const size_t iptr = static_cast<size_t>(index[tid]);
-  rk_combine_base_from_rhs(comb, w_rhs, siz_icmp, iptr, nbase);
+  if (quantized) {
+    rk_combine_base_from_rhs<true>(comb, scales, w_rhs, siz_icmp, iptr, nbase);
+  } else {
+    rk_combine_base_from_rhs<false>(comb, scales, w_rhs, siz_icmp, iptr, nbase);
+  }
 }
 
-__global__ void __launch_bounds__(256) ablexp_apply_kernel(
+template <bool UseFP16>
+__device__ __forceinline__ void ablexp_apply_body(
     float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int ni, int nj, int nk,
-    const float* Ex, const float* Ey, const float* Ez, int nbase) {
+    const float* Ex, const float* Ey, const float* Ez, int nbase,
+    const float* scales) {
   const int ix = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   const int iy = static_cast<int>(blockIdx.y) * blockDim.y + threadIdx.y;
   const int iz = static_cast<int>(blockIdx.z) * blockDim.z + threadIdx.z;
@@ -844,7 +945,24 @@ __global__ void __launch_bounds__(256) ablexp_apply_kernel(
                     + static_cast<size_t>(aj) * siz_iy
                     + static_cast<size_t>(ak) * siz_iz;
   for (int comp = 0; comp < nbase; ++comp) {
-    w_end[static_cast<size_t>(comp) * siz_icmp + iptr] *= mask;
+    auto arr = wave_view<UseFP16>(w_end, comp, siz_icmp, scales);
+    arr[iptr] = static_cast<float>(arr[iptr]) * mask;
+  }
+}
+
+__global__ void __launch_bounds__(256) ablexp_apply_kernel(
+    float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk1, int ni, int nj, int nk,
+    const float* Ex, const float* Ey, const float* Ez, int nbase,
+    int quantized, const float* scales) {
+  if (quantized) {
+    ablexp_apply_body<true>(
+        w_end, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk1, ni, nj, nk, Ex, Ey, Ez, nbase, scales);
+  } else {
+    ablexp_apply_body<false>(
+        w_end, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk1, ni, nj, nk, Ex, Ey, Ez, nbase, scales);
   }
 }
 
@@ -859,7 +977,7 @@ void sv_curv_col_boundary_free_elastic(
     const float* zeta_x, const float* zeta_y, const float* zeta_z,
     const cgfd3d::MediumView& mv,
     int dir_x, int dir_y, int dir_z, rk_combine_t comb,
-    int top_free, int fdz_last_indx) {
+    int top_free, int fdz_last_indx, int quantized, const float* scales) {
   if (!top_free) return;
   constexpr int kBlock = 8;
   const int fb_grid_x = (ni + kBlock - 1) / kBlock;
@@ -868,11 +986,19 @@ void sv_curv_col_boundary_free_elastic(
   if (free_blocks <= 0) return;
   dim3 block(kBlock, kBlock);
   dim3 grid(static_cast<unsigned>(free_blocks));
-  boundary_free_kernel<true><<<grid, block>>>(
-      w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
-      ni1, nj1, nk1, ni, nj, nk, nk2,
-      xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
-      mv, dir_x, dir_y, dir_z, comb, fdz_last_indx, fb_grid_x);
+  if (quantized) {
+    boundary_free_kernel<true, true><<<grid, block>>>(
+        w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk1, ni, nj, nk, nk2,
+        xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
+        mv, dir_x, dir_y, dir_z, comb, fdz_last_indx, fb_grid_x, scales);
+  } else {
+    boundary_free_kernel<true, false><<<grid, block>>>(
+        w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk1, ni, nj, nk, nk2,
+        xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
+        mv, dir_x, dir_y, dir_z, comb, fdz_last_indx, fb_grid_x, scales);
+  }
   CUDACHECK(cudaGetLastError());
 }
 
@@ -887,7 +1013,8 @@ void sv_curv_col_boundary_source(
     const float* src_ext_coef,
     const float* src_Fx, const float* src_Fy, const float* src_Fz,
     const float* src_Mxx, const float* src_Myy, const float* src_Mzz,
-    const float* src_Mxy, const float* src_Mxz, const float* src_Myz) {
+    const float* src_Mxy, const float* src_Mxz, const float* src_Myz,
+    int quantized, const float* scales) {
   if (src_total_number <= 0) return;
   dim3 block(256);
   dim3 grid(static_cast<unsigned>((src_total_number + 255) / 256));
@@ -897,7 +1024,8 @@ void sv_curv_col_boundary_source(
       src_it, src_istage, src_force_actived, src_moment_actived,
       is_acoustic, src_it_begin, src_it_end, src_ext_num, src_ext_indx,
       src_ext_coef, src_Fx, src_Fy, src_Fz,
-      src_Mxx, src_Myy, src_Mzz, src_Mxy, src_Mxz, src_Myz);
+      src_Mxx, src_Myy, src_Mzz, src_Mxy, src_Mxz, src_Myz,
+      quantized, scales);
   CUDACHECK(cudaGetLastError());
 }
 
@@ -910,7 +1038,8 @@ void sv_curv_col_boundary_pml(
     const cgfd3d::MediumView& mv, int nbase,
     int dir_x, int dir_y, int dir_z, rk_combine_t comb,
     const float* aux_pre, float* aux_tmp, float* aux_end,
-    PmlLaunchDesc pml, int top_free, int nk2) {
+    PmlLaunchDesc pml, int top_free, int nk2,
+    int quantized, const float* scales) {
   if (pml.total_blocks <= 0) return;
   dim3 block(8, 8, 4);
   dim3 grid(static_cast<unsigned>(pml.total_blocks));
@@ -918,18 +1047,20 @@ void sv_curv_col_boundary_pml(
       w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
       xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
       mv, nbase, dir_x, dir_y, dir_z, comb,
-      aux_pre, aux_tmp, aux_end, pml, top_free, nk2);
+      aux_pre, aux_tmp, aux_end, pml, top_free, nk2,
+      quantized, scales);
   CUDACHECK(cudaGetLastError());
 }
 
 void sv_curv_col_boundary_source_combine(
     float* w_rhs, size_t siz_icmp, int nbase, int count,
-    const int* index, rk_combine_t comb) {
+    const int* index, rk_combine_t comb,
+    int quantized, const float* scales) {
   if (comb.stage_kind < 0 || count <= 0 || index == nullptr) return;
   dim3 block(256);
   dim3 grid(static_cast<unsigned>((count + 255) / 256));
   source_combine_kernel<<<grid, block>>>(
-      w_rhs, siz_icmp, nbase, count, index, comb);
+      w_rhs, siz_icmp, nbase, count, index, comb, quantized, scales);
   CUDACHECK(cudaGetLastError());
 }
 
@@ -937,7 +1068,7 @@ void sv_curv_col_ablexp_apply(
     float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int ni, int nj, int nk,
     const float* Ex, const float* Ey, const float* Ez,
-    int nbase, int enabled) {
+    int nbase, int enabled, int quantized, const float* scales) {
   if (!enabled || Ex == nullptr || Ey == nullptr || Ez == nullptr) return;
   dim3 block(8, 8, 4);
   dim3 grid((ni + block.x - 1) / block.x,
@@ -945,6 +1076,7 @@ void sv_curv_col_ablexp_apply(
             (nk + block.z - 1) / block.z);
   ablexp_apply_kernel<<<grid, block>>>(
       w_end, siz_icmp, siz_iy, siz_iz,
-      ni1, nj1, nk1, ni, nj, nk, Ex, Ey, Ez, nbase);
+      ni1, nj1, nk1, ni, nj, nk, Ex, Ey, Ez, nbase,
+      quantized, scales);
   CUDACHECK(cudaGetLastError());
 }

@@ -71,6 +71,7 @@ static constexpr int kLowmemMaxWaveCmp = 69;
 static constexpr int kLowmemMetricBase = kLowmemMaxWaveCmp;
 static constexpr int kLowmemMediumBase =
     kLowmemMetricBase + 10;
+static constexpr int kLowmemScaleLen = kLowmemMediumBase + 27;
 
 __device__ __forceinline__ float scales_metric(
     const float* scales, int idx) {
@@ -80,6 +81,37 @@ __device__ __forceinline__ float scales_metric(
 __device__ __forceinline__ float scales_medium(
     const float* scales, int idx) {
   return scales ? scales[kLowmemMediumBase + idx] : 1.0f;
+}
+
+
+template <bool UseFP16, bool CONST>
+__device__ __forceinline__ ScaledArray<UseFP16, CONST> wave_array(
+    const float* layer_base, int comp, size_t siz_icmp,
+    const float* scales) {
+  if constexpr (UseFP16) {
+    if constexpr (CONST) {
+      const __half* p = reinterpret_cast<const __half*>(layer_base) +
+                        static_cast<size_t>(comp) * siz_icmp;
+      return ScaledArray<UseFP16, CONST>(p, scales[comp]);
+    } else {
+      __half* p = reinterpret_cast<__half*>(
+          const_cast<float*>(layer_base)) +
+          static_cast<size_t>(comp) * siz_icmp;
+      return ScaledArray<UseFP16, CONST>(p, scales[comp]);
+    }
+  } else {
+    if constexpr (CONST) {
+      const float* p = layer_base +
+                       static_cast<size_t>(comp) * siz_icmp;
+      (void)scales;
+      return ScaledArray<UseFP16, CONST>(p);
+    } else {
+      float* p = const_cast<float*>(layer_base) +
+                 static_cast<size_t>(comp) * siz_icmp;
+      (void)scales;
+      return ScaledArray<UseFP16, CONST>(p);
+    }
+  }
 }
 
 template <bool UseFP16>

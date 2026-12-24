@@ -20,6 +20,8 @@
 #include "fd_t.h"
 #include "cuda_common.h"
 #include "medium_view.hpp"
+#include "lowmem.cuh"
+#include "scaled_views.cuh"
 
 #include "sv_curv_col_el_iso_gpu.h"
 #include "sv_curv_col_boundary_gpu.cuh"
@@ -135,26 +137,42 @@ int compute_snap_max_frames(const SnapshotInfo& snap, int nt_total,
 // Sampling kernel: trilinear station interpolation (including its corner-5
 // duplicate), plus line nodes.
 // ---------------------------------------------------------------------------
-__global__ void __launch_bounds__(256) sample_accum_kernel(
+template <bool UseFP16>
+__device__ __forceinline__ float sample_load_index(
+    const float* w_end, size_t idx, size_t siz_icmp,
+    const float* scales) {
+  if constexpr (UseFP16) {
+    const int comp = static_cast<int>(idx / siz_icmp);
+    const __half* wh = reinterpret_cast<const __half*>(w_end);
+    return __half2float(wh[idx]) * scales[comp];
+  } else {
+    (void)siz_icmp;
+    (void)scales;
+    return w_end[idx];
+  }
+}
+
+template <bool UseFP16>
+__device__ __forceinline__ void sample_accum_body(
     const float* __restrict__ w_end,
     const int* __restrict__ raw_idx,
     const float* __restrict__ recv_w,
     float* __restrict__ accum,
     int recv_slots, int line_slots, int stride, int local,
-    size_t siz_icmp) {
+    size_t siz_icmp, const float* scales) {
   const int slot = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (slot >= recv_slots + line_slots) return;
   float val;
   if (slot < recv_slots) {
     const int* __restrict__ p = raw_idx + slot * 8;
     const float* __restrict__ w = recv_w + slot * 6;
-    const float b0 = w_end[p[0]];
-    const float b1 = w_end[p[1]];
-    const float b2 = w_end[p[2]];
-    const float b3 = w_end[p[3]];
-    const float b5 = w_end[p[5]];
-    const float b6 = w_end[p[6]];
-    const float b7 = w_end[p[7]];
+    const float b0 = sample_load_index<UseFP16>(w_end, p[0], siz_icmp, scales);
+    const float b1 = sample_load_index<UseFP16>(w_end, p[1], siz_icmp, scales);
+    const float b2 = sample_load_index<UseFP16>(w_end, p[2], siz_icmp, scales);
+    const float b3 = sample_load_index<UseFP16>(w_end, p[3], siz_icmp, scales);
+    const float b5 = sample_load_index<UseFP16>(w_end, p[5], siz_icmp, scales);
+    const float b6 = sample_load_index<UseFP16>(w_end, p[6], siz_icmp, scales);
+    const float b7 = sample_load_index<UseFP16>(w_end, p[7], siz_icmp, scales);
     const float Lx1 = w[0], Lx2 = w[1];
     const float Ly1 = w[2], Ly2 = w[3];
     const float Lz1 = w[4], Lz2 = w[5];
@@ -173,11 +191,29 @@ __global__ void __launch_bounds__(256) sample_accum_kernel(
   } else {
     const int ls = slot - recv_slots;
     const int idx = raw_idx[recv_slots * 8 + ls];
-    (void)siz_icmp;
-    val = w_end[static_cast<size_t>(idx)];
+    val = sample_load_index<UseFP16>(
+        w_end, static_cast<size_t>(idx), siz_icmp, scales);
   }
   accum[static_cast<size_t>(local) * static_cast<size_t>(stride)
         + static_cast<size_t>(slot)] = val;
+}
+
+__global__ void __launch_bounds__(256) sample_accum_kernel(
+    const float* __restrict__ w_end,
+    const int* __restrict__ raw_idx,
+    const float* __restrict__ recv_w,
+    float* __restrict__ accum,
+    int recv_slots, int line_slots, int stride, int local,
+    size_t siz_icmp, int quantized, const float* scales) {
+  if (quantized) {
+    sample_accum_body<true>(
+        w_end, raw_idx, recv_w, accum, recv_slots, line_slots,
+        stride, local, siz_icmp, scales);
+  } else {
+    sample_accum_body<false>(
+        w_end, raw_idx, recv_w, accum, recv_slots, line_slots,
+        stride, local, siz_icmp, scales);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -216,8 +252,9 @@ __device__ __forceinline__ bool solve6x6(
   return true;
 }
 
+template <bool UseFP16>
 __device__ __forceinline__ void stress_to_strain(
-    const cgfd3d::MediumView& mv, size_t iptr,
+    const cgfd3d::ScaledMediumView<UseFP16>& mv, size_t iptr,
     float Txx, float Tyy, float Tzz, float Txy, float Txz, float Tyz,
     float& Exx, float& Eyy, float& Ezz,
     float& Exy, float& Exz, float& Eyz) {
@@ -278,14 +315,18 @@ __device__ __forceinline__ void stress_to_strain(
   Exy = static_cast<float>(sol[5]);
 }
 
-__global__ void __launch_bounds__(256) snapshot_frame_kernel(
+template <bool UseFP16>
+__device__ __forceinline__ void snapshot_frame_body(
     const float* __restrict__ w_end,
     cgfd3d::MediumView mv,
     float* __restrict__ out_buf,
     int frame_idx, int frame_elems, int lni, int lnj, int lnk,
     int i1, int j1, int k1, int di, int dj, int dk,
     size_t siz_iy, size_t siz_iz, size_t siz_icmp,
-    int out_vel, int out_stress, int out_strain, int ncomp) {
+    int out_vel, int out_stress, int out_strain, int ncomp,
+    const float* scales) {
+  const cgfd3d::BaseWave<UseFP16, true> cur(w_end, siz_icmp, scales);
+  const cgfd3d::ScaledMediumView<UseFP16> smv(mv, scales);
   const int idx = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (idx >= frame_elems) return;
   const int plane = lni * lnj;
@@ -303,15 +344,15 @@ __global__ void __launch_bounds__(256) snapshot_frame_kernel(
   const size_t base = static_cast<size_t>(frame_idx)
                     * static_cast<size_t>(ncomp) * fe
                     + static_cast<size_t>(idx);
-  const float* Vx = w_end + cgfd3d::kCmpVx * siz_icmp;
-  const float* Vy = w_end + cgfd3d::kCmpVy * siz_icmp;
-  const float* Vz = w_end + cgfd3d::kCmpVz * siz_icmp;
-  const float* Txx = w_end + cgfd3d::kCmpTxx * siz_icmp;
-  const float* Tyy = w_end + cgfd3d::kCmpTyy * siz_icmp;
-  const float* Tzz = w_end + cgfd3d::kCmpTzz * siz_icmp;
-  const float* Txy = w_end + cgfd3d::kCmpTxy * siz_icmp;
-  const float* Txz = w_end + cgfd3d::kCmpTxz * siz_icmp;
-  const float* Tyz = w_end + cgfd3d::kCmpTyz * siz_icmp;
+  auto Vx = cur.Vx;
+  auto Vy = cur.Vy;
+  auto Vz = cur.Vz;
+  auto Txx = cur.Txx;
+  auto Tyy = cur.Tyy;
+  auto Tzz = cur.Tzz;
+  auto Txy = cur.Txy;
+  auto Txz = cur.Txz;
+  auto Tyz = cur.Tyz;
   int c = 0;
   if (out_vel) {
     out_buf[base + static_cast<size_t>(c++) * fe] = Vx[iptr];
@@ -332,7 +373,7 @@ __global__ void __launch_bounds__(256) snapshot_frame_kernel(
   }
   if (out_strain && mv.kind != 1) {
     float Exx, Eyy, Ezz, Exy, Exz, Eyz;
-    stress_to_strain(mv, iptr, Txx[iptr], Tyy[iptr], Tzz[iptr],
+    stress_to_strain<UseFP16>(smv, iptr, Txx[iptr], Tyy[iptr], Tzz[iptr],
                      Txy[iptr], Txz[iptr], Tyz[iptr],
                      Exx, Eyy, Ezz, Exy, Exz, Eyz);
     out_buf[base + static_cast<size_t>(c++) * fe] = Exx;
@@ -344,12 +385,36 @@ __global__ void __launch_bounds__(256) snapshot_frame_kernel(
   }
 }
 
-__global__ void __launch_bounds__(64) pg_update_kernel(
+__global__ void __launch_bounds__(256) snapshot_frame_kernel(
+    const float* __restrict__ w_end,
+    cgfd3d::MediumView mv,
+    float* __restrict__ out_buf,
+    int frame_idx, int frame_elems, int lni, int lnj, int lnk,
+    int i1, int j1, int k1, int di, int dj, int dk,
+    size_t siz_iy, size_t siz_iz, size_t siz_icmp,
+    int out_vel, int out_stress, int out_strain, int ncomp,
+    int quantized, const float* scales) {
+  if (quantized) {
+    snapshot_frame_body<true>(
+        w_end, mv, out_buf, frame_idx, frame_elems, lni, lnj, lnk,
+        i1, j1, k1, di, dj, dk, siz_iy, siz_iz, siz_icmp,
+        out_vel, out_stress, out_strain, ncomp, scales);
+  } else {
+    snapshot_frame_body<false>(
+        w_end, mv, out_buf, frame_idx, frame_elems, lni, lnj, lnk,
+        i1, j1, k1, di, dj, dk, siz_iy, siz_iz, siz_icmp,
+        out_vel, out_stress, out_strain, ncomp, scales);
+  }
+}
+
+template <bool UseFP16>
+__device__ __forceinline__ void pg_update_body(
     const float* __restrict__ w_end,
     const float* __restrict__ w_pre,
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk2, int ni, int nj,
-    float* __restrict__ PG, float* __restrict__ Dis_accu, float dt) {
+    float* __restrict__ PG, float* __restrict__ Dis_accu, float dt,
+    const float* scales) {
   const int ix = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   const int iy = static_cast<int>(blockIdx.y) * blockDim.y + threadIdx.y;
   if (ix >= ni || iy >= nj) return;
@@ -358,12 +423,12 @@ __global__ void __launch_bounds__(64) pg_update_kernel(
                     + static_cast<size_t>(nk2) * siz_iz;
   const size_t iptr1 = static_cast<size_t>(ix + ni1)
                      + static_cast<size_t>(iy + nj1) * siz_iy;
-  const float* Vx1 = w_end + kCmpVx * siz_icmp;
-  const float* Vy1 = w_end + kCmpVy * siz_icmp;
-  const float* Vz1 = w_end + kCmpVz * siz_icmp;
-  const float* Vx0 = w_pre + kCmpVx * siz_icmp;
-  const float* Vy0 = w_pre + kCmpVy * siz_icmp;
-  const float* Vz0 = w_pre + kCmpVz * siz_icmp;
+  auto Vx1 = wave_cview<UseFP16>(w_end, kCmpVx, siz_icmp, scales);
+  auto Vy1 = wave_cview<UseFP16>(w_end, kCmpVy, siz_icmp, scales);
+  auto Vz1 = wave_cview<UseFP16>(w_end, kCmpVz, siz_icmp, scales);
+  auto Vx0 = wave_cview<UseFP16>(w_pre, kCmpVx, siz_icmp, scales);
+  auto Vy0 = wave_cview<UseFP16>(w_pre, kCmpVy, siz_icmp, scales);
+  auto Vz0 = wave_cview<UseFP16>(w_pre, kCmpVz, siz_icmp, scales);
   float* PGV = PG + 0 * siz_iz;
   float* PGVh = PG + 1 * siz_iz;
   float* PGVx = PG + 2 * siz_iz;
@@ -415,6 +480,38 @@ __global__ void __launch_bounds__(64) pg_update_kernel(
   if (PGAh[iptr1] < Ah) PGAh[iptr1] = Ah;
   if (PGD[iptr1] < D) PGD[iptr1] = D;
   if (PGDh[iptr1] < Dh) PGDh[iptr1] = Dh;
+}
+
+__global__ void __launch_bounds__(64) pg_update_kernel(
+    const float* __restrict__ w_end,
+    const float* __restrict__ w_pre,
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk2, int ni, int nj,
+    float* __restrict__ PG, float* __restrict__ Dis_accu, float dt,
+    int quantized, const float* scales) {
+  if (quantized) {
+    pg_update_body<true>(
+        w_end, w_pre, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk2, ni, nj, PG, Dis_accu, dt, scales);
+  } else {
+    pg_update_body<false>(
+        w_end, w_pre, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk2, ni, nj, PG, Dis_accu, dt, scales);
+  }
+}
+
+__global__ void __launch_bounds__(256) rk_tmp_half_kernel(
+    const __half* __restrict__ pre, const __half* __restrict__ rhs,
+    __half* __restrict__ tmp, size_t n, size_t siz_icmp,
+    const float* __restrict__ scales, float coef_a) {
+  size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (idx >= n) return;
+  const int comp = static_cast<int>(idx / siz_icmp);
+  const float scale = scales[comp];
+  const float inv_scale = 1.0f / scale;
+  const float pv = __half2float(pre[idx]) * scale;
+  const float rv = __half2float(rhs[idx]) * scale;
+  tmp[idx] = __float2half_rn((pv + coef_a * rv) * inv_scale);
 }
 
 __global__ void __launch_bounds__(256) all_finite_kernel(
@@ -480,6 +577,7 @@ struct Simulation::Impl {
   int ablexp_enable_ = 0;
   bool lowmem_ = false;
   const float* qscales_ = nullptr;
+  std::vector<float> qscales_host_;
   float* matVx2Vz_d = nullptr;
   float* matVy2Vz_d = nullptr;
   PmlLaunchDesc pml_base{};
@@ -624,6 +722,16 @@ struct Simulation::Impl {
     sample_accum_stride = next_i();
     ablexp_enable_ = next_i();
     lowmem_ = next_i() != 0;
+    qscales_ = ptr<float>(kBufScales);
+    if (lowmem_) {
+      if (qscales_ == nullptr) {
+        throw std::runtime_error("missing FP16 scale buffer");
+      }
+      qscales_host_.resize(static_cast<size_t>(kLowmemScaleLen));
+      CUDACHECK(cudaMemcpy(qscales_host_.data(), qscales_,
+                           qscales_host_.size() * sizeof(float),
+                           cudaMemcpyDeviceToHost));
+    }
     dt = next_f();
     t0 = next_f();
     qs_freq_ = next_f();
@@ -856,10 +964,26 @@ struct Simulation::Impl {
         one.lam0 = 0.0f;
         one.mu0 = 0.0f;
         if (md_lambda != nullptr && md_mu != nullptr) {
-          CUDACHECK(cudaMemcpy(&one.lam0, md_lambda + one.indx1d[0],
-                               sizeof(float), cudaMemcpyDeviceToHost));
-          CUDACHECK(cudaMemcpy(&one.mu0, md_mu + one.indx1d[0],
-                               sizeof(float), cudaMemcpyDeviceToHost));
+          if (lowmem_) {
+            __half hlam = __float2half(0.0f);
+            __half hmu = __float2half(0.0f);
+            const __half* lam_h =
+                reinterpret_cast<const __half*>(md_lambda);
+            const __half* mu_h = reinterpret_cast<const __half*>(md_mu);
+            CUDACHECK(cudaMemcpy(&hlam, lam_h + one.indx1d[0],
+                                 sizeof(__half), cudaMemcpyDeviceToHost));
+            CUDACHECK(cudaMemcpy(&hmu, mu_h + one.indx1d[0],
+                                 sizeof(__half), cudaMemcpyDeviceToHost));
+            one.lam0 = __half2float(hlam) *
+                qscales_host_[kLowmemMediumBase + 2];
+            one.mu0 = __half2float(hmu) *
+                qscales_host_[kLowmemMediumBase + 3];
+          } else {
+            CUDACHECK(cudaMemcpy(&one.lam0, md_lambda + one.indx1d[0],
+                                 sizeof(float), cudaMemcpyDeviceToHost));
+            CUDACHECK(cudaMemcpy(&one.mu0, md_mu + one.indx1d[0],
+                                 sizeof(float), cudaMemcpyDeviceToHost));
+          }
         }
         owned_receiver_indices.push_back(static_cast<int>(gi_st));
       }
@@ -1153,10 +1277,6 @@ struct Simulation::Impl {
     }
 
     // Raw parameter views into PyTorch-owned tensors.
-    qscales_ = ptr<float>(kBufScales);
-    if (lowmem_ && qscales_ == nullptr) {
-      throw std::runtime_error("missing FP16 scale buffer");
-    }
     matVx2Vz_d = ptr<float>(kBufBoundaryMatVx2Vz);
     matVy2Vz_d = ptr<float>(kBufBoundaryMatVy2Vz);
     size_t extra_count = 0;
@@ -1239,11 +1359,20 @@ struct Simulation::Impl {
       throw std::runtime_error("missing wavefield device buffer");
     }
     core_layer_len_ = static_cast<size_t>(ncmp) * gd.siz_icmp;
-    const size_t wave_layer_len = core_layer_len_;
-    w_pre_d = wave + wave_layer_len * 0;
-    w_tmp_d = wave + wave_layer_len * 1;
-    w_rhs_d = wave + wave_layer_len * 2;
-    w_end_d = wave + wave_layer_len * 3;
+    if (lowmem_) {
+      char* base = reinterpret_cast<char*>(wave);
+      const size_t row_bytes = core_layer_len_ * sizeof(__half);
+      w_pre_d = reinterpret_cast<float*>(base + 0 * row_bytes);
+      w_tmp_d = reinterpret_cast<float*>(base + 1 * row_bytes);
+      w_rhs_d = reinterpret_cast<float*>(base + 2 * row_bytes);
+      w_end_d = reinterpret_cast<float*>(base + 3 * row_bytes);
+    } else {
+      const size_t wave_layer_len = core_layer_len_;
+      w_pre_d = wave + wave_layer_len * 0;
+      w_tmp_d = wave + wave_layer_len * 1;
+      w_rhs_d = wave + wave_layer_len * 2;
+      w_end_d = wave + wave_layer_len * 3;
+    }
     if (aux_layer_len_ > 0) {
       float* aux = ptr<float>(kBufPmlAux);
       if (aux == nullptr) {
@@ -1397,7 +1526,8 @@ struct Simulation::Impl {
       sample_accum_kernel<<<grid, block>>>(
           w_end_d, sample_index_d, sample_weights_d, sample_accum_d,
           static_cast<int>(recv_slots), static_cast<int>(line_slots),
-          sample_accum_stride, local, gd_copy.siz_icmp);
+          sample_accum_stride, local, gd_copy.siz_icmp,
+          lowmem_ ? 1 : 0, lowmem_ ? qscales_ : nullptr);
       CUDACHECK(cudaGetLastError());
     }
 
@@ -1408,7 +1538,8 @@ struct Simulation::Impl {
           w_end_d, w_pre_d, gd_copy.siz_icmp,
           gd_copy.siz_iy, gd_copy.siz_iz,
           gd_copy.ni1, gd_copy.nj1, gd_copy.nk2,
-          gd_copy.ni, gd_copy.nj, pg_d, dis_d, dt);
+          gd_copy.ni, gd_copy.nj, pg_d, dis_d, dt,
+          lowmem_ ? 1 : 0, lowmem_ ? qscales_ : nullptr);
       CUDACHECK(cudaGetLastError());
     }
 
@@ -1442,7 +1573,8 @@ struct Simulation::Impl {
             sg.frames_used, frame_elems, lb.lni, lb.lnj, lb.lnk,
             lb.i1, lb.j1, lb.k1, lb.di, lb.dj, lb.dk,
             gd_copy.siz_iy, gd_copy.siz_iz, gd_copy.siz_icmp,
-            snap.out_vel, snap.out_stress, snap.out_strain, sg.ncomp);
+            snap.out_vel, snap.out_stress, snap.out_strain, sg.ncomp,
+            lowmem_ ? 1 : 0, lowmem_ ? qscales_ : nullptr);
         CUDACHECK(cudaGetLastError());
         sg.frames_used++;
       }
@@ -1640,6 +1772,24 @@ struct Simulation::Impl {
     return chunk;
   }
 
+  void lowmem_combine_tmp(float coef_a) {
+    if (!lowmem_) {
+      throw std::runtime_error(
+          "lowmem_rk_combine_tmp requires CGFD3D_LOWMEM=fp16");
+    }
+    if (core_layer_len_ > 0) {
+      const size_t n = core_layer_len_;
+      dim3 block(256);
+      dim3 grid(static_cast<unsigned>((n + block.x - 1) / block.x));
+      rk_tmp_half_kernel<<<grid, block>>>(
+          reinterpret_cast<const __half*>(w_pre_d),
+          reinterpret_cast<const __half*>(w_rhs_d),
+          reinterpret_cast<__half*>(w_tmp_d), n,
+          gd_copy.siz_icmp, qscales_, coef_a);
+      CUDACHECK(cudaGetLastError());
+    }
+  }
+
   float* halo_level_d(int stage_kind) {
     if (stage_kind < 0 || stage_kind > 2) {
       throw std::runtime_error("halo invalid stage_kind");
@@ -1693,6 +1843,9 @@ struct Simulation::Impl {
     comb.stage_kind = stage_kind;
     comb.source_combine_index = ptr<int>(kBufSourceCombine);
     comb.source_combine_count = source_combine_count;
+    const int quantized = lowmem_ ? 1 : 0;
+    const float* qscales = lowmem_ ? qscales_ : nullptr;
+    comb.scales = qscales;
 
     const int top_free = top_free_;
     const int fdz_last_arg = fdz_last;
@@ -1716,7 +1869,7 @@ struct Simulation::Impl {
         sv_curv_col_ac_iso_timg_pre(
             w_cur_d, gd_copy.ni, gd_copy.nj,
             gd_copy.ni1, gd_copy.nj1, gd_copy.nk2, gd_copy.nz,
-            siz_iy, siz_iz);
+            siz_iy, siz_iz, quantized, qscales);
       }
       sv_curv_col_ac_iso_rhs_inner(
           w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
@@ -1726,7 +1879,7 @@ struct Simulation::Impl {
           zeta_x, zeta_y, zeta_z,
           mv_.kappa, mv_.slw,
           dir_x, dir_y, dir_z, comb, top_free,
-          gd_copy.nk2 + 1, stress_fs_min);
+          gd_copy.nk2 + 1, stress_fs_min, quantized, qscales);
       if (top_free) {
         sv_curv_col_ac_iso_rhs_vlow(
             w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
@@ -1734,7 +1887,7 @@ struct Simulation::Impl {
             gd_copy.ni, gd_copy.nj, gd_copy.nk2,
             xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
             zeta_x, zeta_y, zeta_z, mv_.kappa,
-            dir_x, dir_y, dir_z, comb);
+            dir_x, dir_y, dir_z, comb, quantized, qscales);
       }
     } else {
       const int vel_fs_min = top_free ? (gd_copy.nk2 - fdz_last_arg)
@@ -1748,7 +1901,7 @@ struct Simulation::Impl {
             zeta_x, zeta_y, zeta_z,
             mv_.c11, mv_.c13, mv_.c33, mv_.c55, mv_.c66, mv_.slw,
             dir_x, dir_y, dir_z, comb, top_free,
-            vel_fs_min, stress_fs_min);
+            vel_fs_min, stress_fs_min, quantized, qscales);
       } else if (medium_kind_ == CONST_MEDIUM_ELASTIC_ANISO) {
         sv_curv_col_el_aniso_rhs_inner(
             w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
@@ -1762,7 +1915,7 @@ struct Simulation::Impl {
             mv_.c44, mv_.c45, mv_.c46,
             mv_.c55, mv_.c56, mv_.c66, mv_.slw,
             dir_x, dir_y, dir_z, comb, top_free,
-            vel_fs_min, stress_fs_min);
+            vel_fs_min, stress_fs_min, quantized, qscales);
       } else {
         sv_curv_col_el_iso_rhs_inner(
             w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
@@ -1772,7 +1925,7 @@ struct Simulation::Impl {
             zeta_x, zeta_y, zeta_z,
             mv_.lambda, mv_.mu, mv_.slw,
             dir_x, dir_y, dir_z, comb, top_free,
-            vel_fs_min, stress_fs_min);
+            vel_fs_min, stress_fs_min, quantized, qscales);
       }
       if (top_free) {
         sv_curv_col_boundary_free_elastic(
@@ -1781,7 +1934,8 @@ struct Simulation::Impl {
             gd_copy.ni, gd_copy.nj, gd_copy.nk, gd_copy.nk2,
             xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
             zeta_x, zeta_y, zeta_z, mv_,
-            dir_x, dir_y, dir_z, comb, top_free, fdz_last_arg);
+            dir_x, dir_y, dir_z, comb, top_free, fdz_last_arg,
+            quantized, qscales);
       }
     }
 
@@ -1791,14 +1945,14 @@ struct Simulation::Impl {
         zeta_x, zeta_y, zeta_z, mv_, nbase,
         dir_x, dir_y, dir_z, comb,
         w_pre_aux_d, w_tmp_aux_d, w_end_aux_d,
-        pml, top_free, gd_copy.nk2);
+        pml, top_free, gd_copy.nk2, quantized, qscales);
 
     if (medium_kind_ == CONST_MEDIUM_VISCOELASTIC_ISO && visco_kind_ == 2) {
       sv_curv_col_vis_iso_atten(
           w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
           gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
           gd_copy.ni, gd_copy.nj, gd_copy.nk,
-          mv_, comb);
+          mv_, comb, quantized, qscales);
     }
 
     sv_curv_col_boundary_source(
@@ -1815,13 +1969,13 @@ struct Simulation::Impl {
         ptr<float>(kBufSrcMxx), ptr<float>(kBufSrcMyy),
         ptr<float>(kBufSrcMzz),
         ptr<float>(kBufSrcMxy), ptr<float>(kBufSrcMxz),
-        ptr<float>(kBufSrcMyz));
+        ptr<float>(kBufSrcMyz), quantized, qscales);
 
     if (comb.stage_kind >= 0 && source_combine_count > 0 &&
         comb.source_combine_index != nullptr) {
       sv_curv_col_boundary_source_combine(
           w_rhs_d, siz_icmp, nbase, source_combine_count,
-          comb.source_combine_index, comb);
+          comb.source_combine_index, comb, quantized, qscales);
     }
 
     if (medium_kind_ == CONST_MEDIUM_VISCOELASTIC_ISO &&
@@ -1829,14 +1983,15 @@ struct Simulation::Impl {
       sv_curv_col_vis_iso_free_rotate(
           w_end_d, siz_icmp, siz_iy, siz_iz,
           gd_copy.ni1, gd_copy.nj1, gd_copy.nk2,
-          gd_copy.ni, gd_copy.nj, mv_);
+          gd_copy.ni, gd_copy.nj, mv_, quantized, qscales);
     }
     if (medium_kind_ == CONST_MEDIUM_VISCOELASTIC_ISO &&
         visco_kind_ == 1 && comb.stage_kind == 2) {
       sv_curv_col_vis_iso_graves_atten(
           w_end_d, siz_icmp, siz_iy, siz_iz,
           gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
-          gd_copy.ni, gd_copy.nj, gd_copy.nk, mv_);
+          gd_copy.ni, gd_copy.nj, gd_copy.nk, mv_,
+          quantized, qscales);
     }
   }
 
@@ -1847,7 +2002,8 @@ struct Simulation::Impl {
         gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
         gd_copy.ni, gd_copy.nj, gd_copy.nk,
         ptr<float>(kBufAblexpEx), ptr<float>(kBufAblexpEy),
-        ptr<float>(kBufAblexpEz), nbase, ablexp_enable_);
+        ptr<float>(kBufAblexpEz), nbase, ablexp_enable_,
+        lowmem_ ? 1 : 0, lowmem_ ? qscales_ : nullptr);
   }
 };
 
@@ -1881,6 +2037,12 @@ void Simulation::set_levels(float* pre, float* tmp, float* rhs, float* end,
 }
 
 void Simulation::apply_ablexp() { impl_->apply_ablexp(); }
+
+void Simulation::lowmem_rk_combine_tmp(float coef_a) {
+  impl_->lowmem_combine_tmp(coef_a);
+}
+
+bool Simulation::lowmem() const { return impl_->lowmem_; }
 
 void Simulation::sample_step(int it) { impl_->sample_step(it); }
 

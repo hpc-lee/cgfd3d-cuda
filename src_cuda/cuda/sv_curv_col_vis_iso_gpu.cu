@@ -8,6 +8,7 @@
 #include "constants.hpp"
 #include "cuda_common.h"
 #include "inner_drp.cuh"
+#include "scaled_views.cuh"
 #include "medium_view.hpp"
 
 namespace {
@@ -37,12 +38,12 @@ __device__ __forceinline__ void matmul3(
   }
 }
 
-__global__ void __launch_bounds__(256)
-vis_iso_atten_kernel(
+template <bool UseFP16>
+__device__ __forceinline__ void vis_iso_atten_body(
     const float* __restrict__ w_cur, float* __restrict__ w_rhs,
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int ni, int nj, int nk,
-    MediumView mv, rk_combine_t comb) {
+    MediumView mv, rk_combine_t comb, const float* scales) {
   const int ix = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   const int iy = static_cast<int>(blockIdx.y) * blockDim.y + threadIdx.y;
   const int iz = static_cast<int>(blockIdx.z) * blockDim.z + threadIdx.z;
@@ -51,16 +52,20 @@ vis_iso_atten_kernel(
   const size_t iptr = static_cast<size_t>(ix + ni1)
                     + static_cast<size_t>(iy + nj1) * siz_iy
                     + static_cast<size_t>(iz + nk1) * siz_iz;
+  const cgfd3d::BaseWave<UseFP16, true> cur(w_cur, siz_icmp, scales);
+  cgfd3d::BaseWave<UseFP16, false> rhs(w_rhs, siz_icmp, scales);
+  const cgfd3d::ScaledMediumView<UseFP16> cmv(mv, scales);
 
-  float* __restrict__ hTxx = w_rhs + kCmpTxx * siz_icmp;
-  float* __restrict__ hTyy = w_rhs + kCmpTyy * siz_icmp;
-  float* __restrict__ hTzz = w_rhs + kCmpTzz * siz_icmp;
-  float* __restrict__ hTxy = w_rhs + kCmpTxy * siz_icmp;
-  float* __restrict__ hTxz = w_rhs + kCmpTxz * siz_icmp;
-  float* __restrict__ hTyz = w_rhs + kCmpTyz * siz_icmp;
 
-  const float lam = mv.lambda[iptr];
-  const float mu = mv.mu[iptr];
+  auto hTxx = rhs.Txx;
+  auto hTyy = rhs.Tyy;
+  auto hTzz = rhs.Tzz;
+  auto hTxy = rhs.Txy;
+  auto hTxz = rhs.Txz;
+  auto hTyz = rhs.Tyz;
+
+  const float lam = cmv.lambda[iptr];
+  const float mu = cmv.mu[iptr];
 
   const float hxx = hTxx[iptr];
   const float hyy = hTyy[iptr];
@@ -83,20 +88,20 @@ vis_iso_atten_kernel(
 
   for (int m = 0; m < mv.nmaxwell; ++m) {
     const int b = atten_component(m, 0);
-    const float* Jxx = w_cur + (b + 0) * siz_icmp;
-    const float* Jyy = w_cur + (b + 1) * siz_icmp;
-    const float* Jzz = w_cur + (b + 2) * siz_icmp;
-    const float* Jxy = w_cur + (b + 3) * siz_icmp;
-    const float* Jxz = w_cur + (b + 4) * siz_icmp;
-    const float* Jyz = w_cur + (b + 5) * siz_icmp;
-    float* hJxx = w_rhs + (b + 0) * siz_icmp;
-    float* hJyy = w_rhs + (b + 1) * siz_icmp;
-    float* hJzz = w_rhs + (b + 2) * siz_icmp;
-    float* hJxy = w_rhs + (b + 3) * siz_icmp;
-    float* hJxz = w_rhs + (b + 4) * siz_icmp;
-    float* hJyz = w_rhs + (b + 5) * siz_icmp;
+    auto Jxx = wave_cview<UseFP16>(w_cur, b + 0, siz_icmp, scales);
+    auto Jyy = wave_cview<UseFP16>(w_cur, b + 1, siz_icmp, scales);
+    auto Jzz = wave_cview<UseFP16>(w_cur, b + 2, siz_icmp, scales);
+    auto Jxy = wave_cview<UseFP16>(w_cur, b + 3, siz_icmp, scales);
+    auto Jxz = wave_cview<UseFP16>(w_cur, b + 4, siz_icmp, scales);
+    auto Jyz = wave_cview<UseFP16>(w_cur, b + 5, siz_icmp, scales);
+    auto hJxx = wave_view<UseFP16>(w_rhs, b + 0, siz_icmp, scales);
+    auto hJyy = wave_view<UseFP16>(w_rhs, b + 1, siz_icmp, scales);
+    auto hJzz = wave_view<UseFP16>(w_rhs, b + 2, siz_icmp, scales);
+    auto hJxy = wave_view<UseFP16>(w_rhs, b + 3, siz_icmp, scales);
+    auto hJxz = wave_view<UseFP16>(w_rhs, b + 4, siz_icmp, scales);
+    auto hJyz = wave_view<UseFP16>(w_rhs, b + 5, siz_icmp, scales);
 
-    const float wlm = mv.wl[m];
+    const float wlm = cmv.wl[m];
     const float nxx = wlm * (evxx - Jxx[iptr]);
     const float nyy = wlm * (evyy - Jyy[iptr]);
     const float nzz = wlm * (evzz - Jzz[iptr]);
@@ -110,8 +115,8 @@ vis_iso_atten_kernel(
     hJxz[iptr] = nxz;
     hJyz[iptr] = nyz;
 
-    const float yl = mv.Ylam[m][iptr];
-    const float ym = mv.Ymu[m][iptr];
+    const float yl = cmv.Ylam[m][iptr];
+    const float ym = cmv.Ymu[m][iptr];
     sum_jxyz += yl * (Jxx[iptr] + Jyy[iptr] + Jzz[iptr]);
     sum_jxx += ym * Jxx[iptr];
     sum_jyy += ym * Jyy[iptr];
@@ -121,12 +126,12 @@ vis_iso_atten_kernel(
     sum_jyz += ym * Jyz[iptr];
 
     if (comb.stage_kind >= 0) {
-      rk_combine_comp(comb, b + 0, siz_icmp, iptr, nxx);
-      rk_combine_comp(comb, b + 1, siz_icmp, iptr, nyy);
-      rk_combine_comp(comb, b + 2, siz_icmp, iptr, nzz);
-      rk_combine_comp(comb, b + 3, siz_icmp, iptr, nxy);
-      rk_combine_comp(comb, b + 4, siz_icmp, iptr, nxz);
-      rk_combine_comp(comb, b + 5, siz_icmp, iptr, nyz);
+      rk_combine_comp<UseFP16>(comb, scales, b + 0, siz_icmp, iptr, nxx);
+      rk_combine_comp<UseFP16>(comb, scales, b + 1, siz_icmp, iptr, nyy);
+      rk_combine_comp<UseFP16>(comb, scales, b + 2, siz_icmp, iptr, nzz);
+      rk_combine_comp<UseFP16>(comb, scales, b + 3, siz_icmp, iptr, nxy);
+      rk_combine_comp<UseFP16>(comb, scales, b + 4, siz_icmp, iptr, nxz);
+      rk_combine_comp<UseFP16>(comb, scales, b + 5, siz_icmp, iptr, nyz);
     }
   }
 
@@ -150,12 +155,18 @@ vis_iso_atten_kernel(
                             ((comb.source_mask[iptr] & 1) != 0);
   if (comb.stage_kind >= 0 && !source_point) {
     auto adjust = [&](int comp, float mem) {
-      const size_t off = static_cast<size_t>(comp) * siz_icmp + iptr;
       if (comb.stage_kind == 0) {
-        if (comb.tmp != nullptr) comb.tmp[off] -= comb.coef_a * mem;
-        if (comb.end != nullptr) comb.end[off] -= comb.coef_b * mem;
+        if (comb.tmp != nullptr) {
+          auto tmp_v = wave_view<UseFP16>(comb.tmp, comp, siz_icmp, scales);
+          tmp_v[iptr] = static_cast<float>(tmp_v[iptr]) - comb.coef_a * mem;
+        }
+        if (comb.end != nullptr) {
+          auto end_v = wave_view<UseFP16>(comb.end, comp, siz_icmp, scales);
+          end_v[iptr] = static_cast<float>(end_v[iptr]) - comb.coef_b * mem;
+        }
       } else if (comb.end != nullptr) {
-        comb.end[off] -= comb.coef_b * mem;
+        auto end_v = wave_view<UseFP16>(comb.end, comp, siz_icmp, scales);
+        end_v[iptr] = static_cast<float>(end_v[iptr]) - comb.coef_b * mem;
       }
     };
     adjust(kCmpTxx, mem_txx);
@@ -167,24 +178,45 @@ vis_iso_atten_kernel(
   }
 }
 
-__global__ void __launch_bounds__(512)
-vis_iso_free_rotate_kernel(
+__global__ void __launch_bounds__(256)
+vis_iso_atten_kernel(
+    const float* __restrict__ w_cur, float* __restrict__ w_rhs,
+    size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk1, int ni, int nj, int nk,
+    MediumView mv, rk_combine_t comb,
+    int quantized, const float* scales) {
+  if (quantized) {
+    vis_iso_atten_body<true>(
+        w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk1, ni, nj, nk, mv, comb, scales);
+  } else {
+    vis_iso_atten_body<false>(
+        w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk1, ni, nj, nk, mv, comb, scales);
+  }
+}
+
+template <bool UseFP16>
+__device__ __forceinline__ void vis_iso_free_rotate_body(
     float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
-    int ni1, int nj1, int nk2, int ni, int nj, MediumView mv) {
+    int ni1, int nj1, int nk2, int ni, int nj, MediumView mv,
+    const float* scales) {
   const int ix = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   const int iy = static_cast<int>(blockIdx.y) * blockDim.y + threadIdx.y;
   if (ix >= ni || iy >= nj) return;
   const size_t iptr = static_cast<size_t>(ix + ni1)
                     + static_cast<size_t>(iy + nj1) * siz_iy
                     + static_cast<size_t>(nk2) * siz_iz;
+  cgfd3d::BaseWave<UseFP16, false> end_v(w_end, siz_icmp, scales);
+
   const size_t ij = (static_cast<size_t>(ix + ni1)
                    + static_cast<size_t>(iy + nj1) * siz_iy) * 9;
-  float* Txx = w_end + kCmpTxx * siz_icmp;
-  float* Tyy = w_end + kCmpTyy * siz_icmp;
-  float* Tzz = w_end + kCmpTzz * siz_icmp;
-  float* Txy = w_end + kCmpTxy * siz_icmp;
-  float* Txz = w_end + kCmpTxz * siz_icmp;
-  float* Tyz = w_end + kCmpTyz * siz_icmp;
+  auto Txx = end_v.Txx;
+  auto Tyy = end_v.Tyy;
+  auto Tzz = end_v.Tzz;
+  auto Txy = end_v.Txy;
+  auto Txz = end_v.Txz;
+  auto Tyz = end_v.Tyz;
   const float* Dflat = mv.matD + ij;
   float D[3][3];
   for (int r = 0; r < 3; ++r) {
@@ -222,11 +254,28 @@ vis_iso_free_rotate_kernel(
   Tyz[iptr] = Tg[1][2];
 }
 
-__global__ void __launch_bounds__(256)
-graves_atten_kernel(
+__global__ void __launch_bounds__(512)
+vis_iso_free_rotate_kernel(
+    float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk2, int ni, int nj, MediumView mv,
+    int quantized, const float* scales) {
+  if (quantized) {
+    vis_iso_free_rotate_body<true>(
+        w_end, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk2, ni, nj, mv, scales);
+  } else {
+    vis_iso_free_rotate_body<false>(
+        w_end, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk2, ni, nj, mv, scales);
+  }
+}
+
+template <bool UseFP16>
+__device__ __forceinline__ void graves_atten_body(
     float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int ni, int nj, int nk,
-    const float* __restrict__ Qs, float coef, int ncmp) {
+    const float* __restrict__ Qs, float coef, int ncmp,
+    const float* scales) {
   const int ix = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   const int iy = static_cast<int>(blockIdx.y) * blockDim.y + threadIdx.y;
   const int iz = static_cast<int>(blockIdx.z) * blockDim.z + threadIdx.z;
@@ -234,9 +283,29 @@ graves_atten_kernel(
   const size_t iptr = static_cast<size_t>(ix + ni1)
                     + static_cast<size_t>(iy + nj1) * siz_iy
                     + static_cast<size_t>(iz + nk1) * siz_iz;
-  const float qatt = expf(coef / Qs[iptr]);
+  auto Qs_a = make_cview<UseFP16>(Qs, scales_medium(scales, 26));
+
+  const float qatt = expf(coef / Qs_a[iptr]);
   for (int comp = 0; comp < ncmp; ++comp) {
-    w_end[static_cast<size_t>(comp) * siz_icmp + iptr] *= qatt;
+    auto arr = wave_view<UseFP16>(w_end, comp, siz_icmp, scales);
+    arr[iptr] = static_cast<float>(arr[iptr]) * qatt;
+  }
+}
+
+__global__ void __launch_bounds__(256)
+graves_atten_kernel(
+    float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
+    int ni1, int nj1, int nk1, int ni, int nj, int nk,
+    const float* __restrict__ Qs, float coef, int ncmp,
+    int quantized, const float* scales) {
+  if (quantized) {
+    graves_atten_body<true>(
+        w_end, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk1, ni, nj, nk, Qs, coef, ncmp, scales);
+  } else {
+    graves_atten_body<false>(
+        w_end, siz_icmp, siz_iy, siz_iz,
+        ni1, nj1, nk1, ni, nj, nk, Qs, coef, ncmp, scales);
   }
 }
 
@@ -246,34 +315,35 @@ void sv_curv_col_vis_iso_atten(
     const float* w_cur, float* w_rhs,
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int ni, int nj, int nk,
-    const cgfd3d::MediumView& mv, rk_combine_t comb) {
+    const cgfd3d::MediumView& mv, rk_combine_t comb, int quantized, const float* scales) {
   dim3 block(32, 4, 2);
   dim3 grid((ni + block.x - 1) / block.x,
             (nj + block.y - 1) / block.y,
             (nk + block.z - 1) / block.z);
   vis_iso_atten_kernel<<<grid, block>>>(
       w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
-      ni1, nj1, nk1, ni, nj, nk, mv, comb);
+      ni1, nj1, nk1, ni, nj, nk, mv, comb, quantized, scales);
   CUDACHECK(cudaGetLastError());
 }
 
 void sv_curv_col_vis_iso_free_rotate(
     float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk2, int ni, int nj,
-    const cgfd3d::MediumView& mv) {
+    const cgfd3d::MediumView& mv, int quantized, const float* scales) {
   if (mv.matD == nullptr) return;
   dim3 block(32, 16);
   dim3 grid((ni + block.x - 1) / block.x,
             (nj + block.y - 1) / block.y);
   vis_iso_free_rotate_kernel<<<grid, block>>>(
-      w_end, siz_icmp, siz_iy, siz_iz, ni1, nj1, nk2, ni, nj, mv);
+      w_end, siz_icmp, siz_iy, siz_iz, ni1, nj1, nk2, ni, nj, mv,
+      quantized, scales);
   CUDACHECK(cudaGetLastError());
 }
 
 void sv_curv_col_vis_iso_graves_atten(
     float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int ni, int nj, int nk,
-    const cgfd3d::MediumView& mv) {
+    const cgfd3d::MediumView& mv, int quantized, const float* scales) {
   if (mv.Qs == nullptr) return;
   constexpr double kPi = 3.1415926535897;
   const float coef = static_cast<float>(
@@ -284,6 +354,7 @@ void sv_curv_col_vis_iso_graves_atten(
             (nk + block.z - 1) / block.z);
   graves_atten_kernel<<<grid, block>>>(
       w_end, siz_icmp, siz_iy, siz_iz,
-      ni1, nj1, nk1, ni, nj, nk, mv.Qs, coef, mv.ncmp);
+      ni1, nj1, nk1, ni, nj, nk, mv.Qs, coef, mv.ncmp,
+      quantized, scales);
   CUDACHECK(cudaGetLastError());
 }

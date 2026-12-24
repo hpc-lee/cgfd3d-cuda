@@ -36,7 +36,7 @@ void sv_curv_col_boundary_free_elastic(
     const float* zeta_x, const float* zeta_y, const float* zeta_z,
     const cgfd3d::MediumView& mv,
     int dir_x, int dir_y, int dir_z, rk_combine_t comb,
-    int top_free, int fdz_last_indx);
+    int top_free, int fdz_last_indx, int quantized, const float* scales);
 
 void sv_curv_col_boundary_source(
     float* w_rhs, size_t siz_icmp,
@@ -50,7 +50,8 @@ void sv_curv_col_boundary_source(
     const float* src_ext_coef,
     const float* src_Fx, const float* src_Fy, const float* src_Fz,
     const float* src_Mxx, const float* src_Myy, const float* src_Mzz,
-    const float* src_Mxy, const float* src_Mxz, const float* src_Myz);
+    const float* src_Mxy, const float* src_Mxz, const float* src_Myz,
+    int quantized, const float* scales);
 
 void sv_curv_col_boundary_pml(
     float* w_cur, float* w_rhs,
@@ -61,14 +62,16 @@ void sv_curv_col_boundary_pml(
     const cgfd3d::MediumView& mv, int nbase,
     int dir_x, int dir_y, int dir_z, rk_combine_t comb,
     const float* aux_pre, float* aux_tmp, float* aux_end,
-    PmlLaunchDesc pml, int top_free, int nk2);
+    PmlLaunchDesc pml, int top_free, int nk2,
+    int quantized, const float* scales);
 
 void sv_curv_col_boundary_source_combine(
     float* w_rhs, size_t siz_icmp, int nbase, int count,
-    const int* index, rk_combine_t comb);
+    const int* index, rk_combine_t comb,
+    int quantized, const float* scales);
 
 void sv_curv_col_ablexp_apply(
     float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int ni, int nj, int nk,
     const float* Ex, const float* Ey, const float* Ez,
-    int nbase, int enabled);
+    int nbase, int enabled, int quantized, const float* scales);

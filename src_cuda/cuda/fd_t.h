@@ -31,6 +31,7 @@ struct rk_combine_t {
   int stage_kind; // -1 external/orchestrated, 0 first, 1 middle, 2 final
   const int* source_combine_index;
   int source_combine_count;
+  const float* scales;
 };
 
 // Host-side per-stage operator description (directions and interior last

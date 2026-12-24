@@ -315,8 +315,9 @@ def simulation_setup(
         ptrs.append(addr)
         return numel
 
+    wave_dtype = torch.float16 if lowmem else torch.float32
     coef_dtype = torch.float16 if lowmem else torch.float32
-    add("wave", expected=4 * ncmp * siz_icmp)
+    add("wave", dtype=wave_dtype, expected=4 * ncmp * siz_icmp)
     add("pml_aux", required=False, expected=4 * pml_aux_layer_len)
     for name in _METRIC_NAMES:
         add(f"metric_{name}", dtype=coef_dtype, expected=siz_icmp)

@@ -7,6 +7,7 @@
 
 #include "cuda_common.h"
 #include "inner_drp.cuh"
+#include "scaled_views.cuh"
 
 namespace {
 
@@ -29,7 +30,7 @@ struct AnisoC {
   float c66;
 };
 
-template <int DX, int DY, int DZ>
+template <int DX, int DY, int DZ, bool UseFP16>
 __device__ __forceinline__ void aniso_inner_body(
     const float* __restrict__ w_cur, float* __restrict__ w_rhs,
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
@@ -52,7 +53,7 @@ __device__ __forceinline__ void aniso_inner_body(
     const float* __restrict__ c55, const float* __restrict__ c56,
     const float* __restrict__ c66, const float* __restrict__ slw,
     rk_combine_t comb, int top_free, int vel_fs_min,
-    int stress_fs_min) {
+    int stress_fs_min, const float* scales) {
   const int ix = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   const int iy = static_cast<int>(blockIdx.y) * blockDim.y + threadIdx.y;
   const int iz = static_cast<int>(blockIdx.z) * blockDim.z + threadIdx.z;
@@ -61,26 +62,58 @@ __device__ __forceinline__ void aniso_inner_body(
   const size_t iptr = static_cast<size_t>(ix + ni1)
                     + static_cast<size_t>(iy + nj1) * siz_iy
                     + static_cast<size_t>(iz + nk1) * siz_iz;
+  auto xi_x_a = make_cview<UseFP16>(xi_x, scales_metric(scales, 1));
+  auto xi_y_a = make_cview<UseFP16>(xi_y, scales_metric(scales, 2));
+  auto xi_z_a = make_cview<UseFP16>(xi_z, scales_metric(scales, 3));
+  auto eta_x_a = make_cview<UseFP16>(eta_x, scales_metric(scales, 4));
+  auto eta_y_a = make_cview<UseFP16>(eta_y, scales_metric(scales, 5));
+  auto eta_z_a = make_cview<UseFP16>(eta_z, scales_metric(scales, 6));
+  auto zeta_x_a = make_cview<UseFP16>(zeta_x, scales_metric(scales, 7));
+  auto zeta_y_a = make_cview<UseFP16>(zeta_y, scales_metric(scales, 8));
+  auto zeta_z_a = make_cview<UseFP16>(zeta_z, scales_metric(scales, 9));
+  auto slw_a = make_cview<UseFP16>(slw, scales_medium(scales, 0));
+  auto c11_a = make_cview<UseFP16>(c11, scales_medium(scales, 4));
+  auto c12_a = make_cview<UseFP16>(c12, scales_medium(scales, 5));
+  auto c13_a = make_cview<UseFP16>(c13, scales_medium(scales, 6));
+  auto c14_a = make_cview<UseFP16>(c14, scales_medium(scales, 7));
+  auto c15_a = make_cview<UseFP16>(c15, scales_medium(scales, 8));
+  auto c16_a = make_cview<UseFP16>(c16, scales_medium(scales, 9));
+  auto c22_a = make_cview<UseFP16>(c22, scales_medium(scales, 10));
+  auto c23_a = make_cview<UseFP16>(c23, scales_medium(scales, 11));
+  auto c24_a = make_cview<UseFP16>(c24, scales_medium(scales, 12));
+  auto c25_a = make_cview<UseFP16>(c25, scales_medium(scales, 13));
+  auto c26_a = make_cview<UseFP16>(c26, scales_medium(scales, 14));
+  auto c33_a = make_cview<UseFP16>(c33, scales_medium(scales, 15));
+  auto c34_a = make_cview<UseFP16>(c34, scales_medium(scales, 16));
+  auto c35_a = make_cview<UseFP16>(c35, scales_medium(scales, 17));
+  auto c36_a = make_cview<UseFP16>(c36, scales_medium(scales, 18));
+  auto c44_a = make_cview<UseFP16>(c44, scales_medium(scales, 19));
+  auto c45_a = make_cview<UseFP16>(c45, scales_medium(scales, 20));
+  auto c46_a = make_cview<UseFP16>(c46, scales_medium(scales, 21));
+  auto c55_a = make_cview<UseFP16>(c55, scales_medium(scales, 22));
+  auto c56_a = make_cview<UseFP16>(c56, scales_medium(scales, 23));
+  auto c66_a = make_cview<UseFP16>(c66, scales_medium(scales, 24));
 
-  const float* __restrict__ Vx = w_cur + kCmpVx * siz_icmp;
-  const float* __restrict__ Vy = w_cur + kCmpVy * siz_icmp;
-  const float* __restrict__ Vz = w_cur + kCmpVz * siz_icmp;
-  const float* __restrict__ Txx = w_cur + kCmpTxx * siz_icmp;
-  const float* __restrict__ Tyy = w_cur + kCmpTyy * siz_icmp;
-  const float* __restrict__ Tzz = w_cur + kCmpTzz * siz_icmp;
-  const float* __restrict__ Txy = w_cur + kCmpTxy * siz_icmp;
-  const float* __restrict__ Txz = w_cur + kCmpTxz * siz_icmp;
-  const float* __restrict__ Tyz = w_cur + kCmpTyz * siz_icmp;
-
-  float* __restrict__ hVx = w_rhs + kCmpVx * siz_icmp;
-  float* __restrict__ hVy = w_rhs + kCmpVy * siz_icmp;
-  float* __restrict__ hVz = w_rhs + kCmpVz * siz_icmp;
-  float* __restrict__ hTxx = w_rhs + kCmpTxx * siz_icmp;
-  float* __restrict__ hTyy = w_rhs + kCmpTyy * siz_icmp;
-  float* __restrict__ hTzz = w_rhs + kCmpTzz * siz_icmp;
-  float* __restrict__ hTxy = w_rhs + kCmpTxy * siz_icmp;
-  float* __restrict__ hTxz = w_rhs + kCmpTxz * siz_icmp;
-  float* __restrict__ hTyz = w_rhs + kCmpTyz * siz_icmp;
+  const cgfd3d::BaseWave<UseFP16, true> cur(w_cur, siz_icmp, scales);
+  cgfd3d::BaseWave<UseFP16, false> rhs(w_rhs, siz_icmp, scales);
+  auto Vx = cur.Vx;
+  auto Vy = cur.Vy;
+  auto Vz = cur.Vz;
+  auto Txx = cur.Txx;
+  auto Tyy = cur.Tyy;
+  auto Tzz = cur.Tzz;
+  auto Txy = cur.Txy;
+  auto Txz = cur.Txz;
+  auto Tyz = cur.Tyz;
+  auto hVx = rhs.Vx;
+  auto hVy = rhs.Vy;
+  auto hVz = rhs.Vz;
+  auto hTxx = rhs.Txx;
+  auto hTyy = rhs.Tyy;
+  auto hTzz = rhs.Tzz;
+  auto hTxy = rhs.Txy;
+  auto hTxz = rhs.Txz;
+  auto hTyz = rhs.Tyz;
 
   const float DxVx = fd_drp_dx<DX>(Vx, iptr);
   const float DyVx = fd_drp_dy<DY>(Vx, iptr, siz_iy);
@@ -111,17 +144,17 @@ __device__ __forceinline__ void aniso_inner_body(
   const float DyTyz = fd_drp_dy<DY>(Tyz, iptr, siz_iy);
   const float DzTyz = fd_drp_dz<DZ>(Tyz, iptr, siz_iz);
 
-  const float xix = xi_x[iptr], xiy = xi_y[iptr], xiz = xi_z[iptr];
-  const float etx = eta_x[iptr], ety = eta_y[iptr], etz = eta_z[iptr];
-  const float ztx = zeta_x[iptr], zty = zeta_y[iptr], ztz = zeta_z[iptr];
-  const float slw_l = slw[iptr];
+  const float xix = xi_x_a[iptr], xiy = xi_y_a[iptr], xiz = xi_z_a[iptr];
+  const float etx = eta_x_a[iptr], ety = eta_y_a[iptr], etz = eta_z_a[iptr];
+  const float ztx = zeta_x_a[iptr], zty = zeta_y_a[iptr], ztz = zeta_z_a[iptr];
+  const float slw_l = slw_a[iptr];
 
   const AnisoC C{
-      c11[iptr], c12[iptr], c13[iptr], c14[iptr], c15[iptr], c16[iptr],
-      c22[iptr], c23[iptr], c24[iptr], c25[iptr], c26[iptr],
-      c33[iptr], c34[iptr], c35[iptr], c36[iptr],
-      c44[iptr], c45[iptr], c46[iptr],
-      c55[iptr], c56[iptr], c66[iptr]};
+      c11_a[iptr], c12_a[iptr], c13_a[iptr], c14_a[iptr], c15_a[iptr], c16_a[iptr],
+      c22_a[iptr], c23_a[iptr], c24_a[iptr], c25_a[iptr], c26_a[iptr],
+      c33_a[iptr], c34_a[iptr], c35_a[iptr], c36_a[iptr],
+      c44_a[iptr], c45_a[iptr], c46_a[iptr],
+      c55_a[iptr], c56_a[iptr], c66_a[iptr]};
 
   const float outVx = slw_l * (
       xix * DxTxx + xiy * DxTxy + xiz * DxTxz
@@ -219,17 +252,17 @@ __device__ __forceinline__ void aniso_inner_body(
   const bool skip_vel = masked || (top_free && k_abs >= vel_fs_min);
   const bool skip_stress = masked || (top_free && k_abs >= stress_fs_min);
   if (!skip_vel) {
-    rk_combine_comp(comb, kCmpVx, siz_icmp, iptr, outVx);
-    rk_combine_comp(comb, kCmpVy, siz_icmp, iptr, outVy);
-    rk_combine_comp(comb, kCmpVz, siz_icmp, iptr, outVz);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpVx, siz_icmp, iptr, outVx);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpVy, siz_icmp, iptr, outVy);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpVz, siz_icmp, iptr, outVz);
   }
   if (!skip_stress) {
-    rk_combine_comp(comb, kCmpTxx, siz_icmp, iptr, outTxx);
-    rk_combine_comp(comb, kCmpTyy, siz_icmp, iptr, outTyy);
-    rk_combine_comp(comb, kCmpTzz, siz_icmp, iptr, outTzz);
-    rk_combine_comp(comb, kCmpTxy, siz_icmp, iptr, outTxy);
-    rk_combine_comp(comb, kCmpTxz, siz_icmp, iptr, outTxz);
-    rk_combine_comp(comb, kCmpTyz, siz_icmp, iptr, outTyz);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTxx, siz_icmp, iptr, outTxx);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTyy, siz_icmp, iptr, outTyy);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTzz, siz_icmp, iptr, outTzz);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTxy, siz_icmp, iptr, outTxy);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTxz, siz_icmp, iptr, outTxz);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTyz, siz_icmp, iptr, outTyz);
   }
 }
 
@@ -251,14 +284,22 @@ aniso_inner_kernel(
     const float* c55, const float* c56, const float* c66,
     const float* slw,
     rk_combine_t comb, int top_free, int vel_fs_min,
-    int stress_fs_min) {
-  aniso_inner_body<DX, DY, DZ>(
-      w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+    int stress_fs_min, int quantized, const float* scales) {
+  if (quantized) {
+    aniso_inner_body<DX, DY, DZ, true>(w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
       ni1, nj1, nk1, ni, nj, nk,
       xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
       c11, c12, c13, c14, c15, c16, c22, c23, c24, c25, c26,
       c33, c34, c35, c36, c44, c45, c46, c55, c56, c66, slw,
-      comb, top_free, vel_fs_min, stress_fs_min);
+      comb, top_free, vel_fs_min, stress_fs_min, scales);
+  } else {
+    aniso_inner_body<DX, DY, DZ, false>(w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+      ni1, nj1, nk1, ni, nj, nk,
+      xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
+      c11, c12, c13, c14, c15, c16, c22, c23, c24, c25, c26,
+      c33, c34, c35, c36, c44, c45, c46, c55, c56, c66, slw,
+      comb, top_free, vel_fs_min, stress_fs_min, scales);
+  };
 }
 
 } // namespace
@@ -280,7 +321,8 @@ void sv_curv_col_el_aniso_rhs_inner(
     const float* slw,
     int dir_x, int dir_y, int dir_z,
     rk_combine_t comb, int top_free, int vel_fs_min,
-    int stress_fs_min) {
+    int stress_fs_min,
+    int quantized, const float* scales) {
   dim3 block(INNER_BLOCK_X, INNER_BLOCK_Y, INNER_BLOCK_Z);
   dim3 grid((ni + block.x - 1) / block.x,
             (nj + block.y - 1) / block.y,
@@ -293,7 +335,7 @@ void sv_curv_col_el_aniso_rhs_inner(
       xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z, \
       c11, c12, c13, c14, c15, c16, c22, c23, c24, c25, c26, \
       c33, c34, c35, c36, c44, c45, c46, c55, c56, c66, slw, \
-      comb, top_free, vel_fs_min, stress_fs_min)
+      comb, top_free, vel_fs_min, stress_fs_min, quantized, scales)
   switch (code) {
     case 0: CG3D_ANISO_LAUNCH(0, 0, 0); break;
     case 1: CG3D_ANISO_LAUNCH(0, 0, 1); break;

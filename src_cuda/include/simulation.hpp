@@ -115,6 +115,8 @@ class Simulation {
                   float* aux_pre = nullptr, float* aux_tmp = nullptr,
                   float* aux_rhs = nullptr, float* aux_end = nullptr);
   void apply_ablexp();
+  void lowmem_rk_combine_tmp(float coef_a);
+  bool lowmem() const;
   void sample_step(int it);
   const SimulationChunk& finish_chunk();
   std::vector<float> pgvad() const;

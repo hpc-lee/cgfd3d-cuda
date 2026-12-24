@@ -5,6 +5,7 @@
 #include "constants.hpp"
 #include "fd_const.cuh"
 #include "fd_t.h"
+#include "lowmem.cuh"
 
 using cgfd3d::kCmpTxx;
 using cgfd3d::kCmpTxy;
@@ -34,7 +35,7 @@ __device__ __forceinline__ void rk_combine_elem(
   }
 }
 
-__device__ __forceinline__ void rk_combine_comp(
+__device__ __forceinline__ void rk_combine_comp_raw(
     const rk_combine_t& c, int comp, size_t siz_icmp, size_t iptr,
     float rhs) {
   if (c.stage_kind < 0) return;
@@ -42,31 +43,54 @@ __device__ __forceinline__ void rk_combine_comp(
   rk_combine_elem(c, c.pre, c.tmp, c.end, off, rhs);
 }
 
-// Combine the base components at a point whose right-hand side is final
-// (used by PML points, the source-footprint combine pass, and acoustic).
-__device__ __forceinline__ void rk_combine_base_from_rhs(
-    const rk_combine_t& c, const float* w_rhs, size_t siz_icmp,
-    size_t iptr, int nbase) {
+template <bool UseFP16>
+__device__ __forceinline__ void rk_combine_comp(
+    const rk_combine_t& c, const float* scales, int comp,
+    size_t siz_icmp, size_t iptr, float rhs) {
   if (c.stage_kind < 0) return;
-  for (int comp = 0; comp < nbase; ++comp) {
-    const size_t off = static_cast<size_t>(comp) * siz_icmp + iptr;
-    rk_combine_comp(c, comp, siz_icmp, iptr, w_rhs[off]);
+  auto pre = wave_cview<UseFP16>(c.pre, comp, siz_icmp, scales);
+  auto tmp = wave_view<UseFP16>(c.tmp, comp, siz_icmp, scales);
+  auto end = wave_view<UseFP16>(c.end, comp, siz_icmp, scales);
+  if (c.stage_kind == 0) {
+    const float pv = pre[iptr];
+    tmp[iptr] = pv + c.coef_a * rhs;
+    end[iptr] = pv + c.coef_b * rhs;
+  } else {
+    end[iptr] = end[iptr] + c.coef_b * rhs;
   }
 }
 
+// Combine the base components at a point whose right-hand side is final
+// (used by PML points, the source-footprint combine pass, and acoustic).
+template <bool UseFP16>
+__device__ __forceinline__ void rk_combine_base_from_rhs(
+    const rk_combine_t& c, const float* scales,
+    const float* w_rhs, size_t siz_icmp,
+    size_t iptr, int nbase) {
+  if (c.stage_kind < 0) return;
+  for (int comp = 0; comp < nbase; ++comp) {
+    auto rhs_arr = wave_cview<UseFP16>(w_rhs, comp, siz_icmp, scales);
+    rk_combine_comp<UseFP16>(
+        c, scales, comp, siz_icmp, iptr, rhs_arr[iptr]);
+  }
+}
+
+template <bool UseFP16>
 __device__ __forceinline__ void rk_combine_nine_from_rhs(
-    const rk_combine_t& c, const float* w_rhs, size_t siz_icmp,
+    const rk_combine_t& c, const float* scales,
+    const float* w_rhs, size_t siz_icmp,
     size_t iptr) {
-  rk_combine_base_from_rhs(c, w_rhs, siz_icmp, iptr, NCMP);
+  rk_combine_base_from_rhs<UseFP16>(
+      c, scales, w_rhs, siz_icmp, iptr, NCMP);
 }
 
 // ---------------------------------------------------------------------------
 // Fixed 5-point DRP derivatives (compile-time direction for inner kernels)
 // ---------------------------------------------------------------------------
 
-template <int DIR>
+template <int DIR, typename Arr>
 __device__ __forceinline__ float fd_drp_dx(
-    const float* __restrict__ f, size_t iptr) {
+    const Arr& f, size_t iptr) {
   const float* __restrict__ c = c_drp_coef + DIR * 5;
   if constexpr (DIR == 0) {
     return c[0] * f[iptr - 3] + c[1] * f[iptr - 2]
@@ -79,9 +103,9 @@ __device__ __forceinline__ float fd_drp_dx(
   }
 }
 
-template <int DIR>
+template <int DIR, typename Arr>
 __device__ __forceinline__ float fd_drp_dy(
-    const float* __restrict__ f, size_t iptr, size_t siz_iy) {
+    const Arr& f, size_t iptr, size_t siz_iy) {
   const float* __restrict__ c = c_drp_coef + DIR * 5;
   if constexpr (DIR == 0) {
     return c[0] * f[iptr - 3 * siz_iy] + c[1] * f[iptr - 2 * siz_iy]
@@ -94,9 +118,9 @@ __device__ __forceinline__ float fd_drp_dy(
   }
 }
 
-template <int DIR>
+template <int DIR, typename Arr>
 __device__ __forceinline__ float fd_drp_dz(
-    const float* __restrict__ f, size_t iptr, size_t siz_iz) {
+    const Arr& f, size_t iptr, size_t siz_iz) {
   const float* __restrict__ c = c_drp_coef + DIR * 5;
   if constexpr (DIR == 0) {
     return c[0] * f[iptr - 3 * siz_iz] + c[1] * f[iptr - 2 * siz_iz]
@@ -110,8 +134,9 @@ __device__ __forceinline__ float fd_drp_dz(
 }
 
 // Runtime-direction variants used by boundary kernels.
+template <typename Arr>
 __device__ __forceinline__ float fd_drp_axis(
-    const float* __restrict__ f, size_t iptr, int dir, int axis,
+    const Arr& f, size_t iptr, int dir, int axis,
     size_t siz_iy, size_t siz_iz) {
   const float* __restrict__ c = c_drp_coef + dir * 5;
   const int* __restrict__ ix = c_drp_indx + dir * 5;
@@ -125,8 +150,9 @@ __device__ __forceinline__ float fd_drp_axis(
 }
 
 // Low-order z derivative for free-surface vlow layers 1 and 2.
+template <typename Arr>
 __device__ __forceinline__ float fd_low_dz(
-    const float* __restrict__ f, size_t iptr, int layer, int dir,
+    const Arr& f, size_t iptr, int layer, int dir,
     size_t siz_iz) {
   const int len = c_fdz_low_len[layer];
   const int* __restrict__ ix = c_fdz_low_indx[layer][dir];

@@ -137,8 +137,9 @@ def allocate_device_buffers(inputs, md, params: Dict[str, Any],
     pml_rows = bdata["pml"]
 
     # Four-level wavefield state: (level, component, flat x-fastest index).
+    wave_dtype = torch.float16 if lowmem_fp16 else torch.float32
     buffers["wave"] = torch.zeros(
-        (4, ncmp, siz_icmp), dtype=torch.float32, device=device
+        (4, ncmp, siz_icmp), dtype=wave_dtype, device=device
     )
 
     # PML auxiliary state: (level, face-major/component-major block).

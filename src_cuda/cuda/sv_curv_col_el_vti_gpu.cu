@@ -7,6 +7,7 @@
 
 #include "cuda_common.h"
 #include "inner_drp.cuh"
+#include "scaled_views.cuh"
 
 namespace {
 
@@ -20,7 +21,7 @@ using cgfd3d::kCmpVx;
 using cgfd3d::kCmpVy;
 using cgfd3d::kCmpVz;
 
-template <int DX, int DY, int DZ>
+template <int DX, int DY, int DZ, bool UseFP16>
 __device__ __forceinline__ void vti_inner_body(
     const float* __restrict__ w_cur, float* __restrict__ w_rhs,
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
@@ -35,7 +36,7 @@ __device__ __forceinline__ void vti_inner_body(
     const float* __restrict__ c33, const float* __restrict__ c55,
     const float* __restrict__ c66, const float* __restrict__ slw,
     rk_combine_t comb, int top_free, int vel_fs_min,
-    int stress_fs_min) {
+    int stress_fs_min, const float* scales) {
   const int ix = static_cast<int>(blockIdx.x) * blockDim.x + threadIdx.x;
   const int iy = static_cast<int>(blockIdx.y) * blockDim.y + threadIdx.y;
   const int iz = static_cast<int>(blockIdx.z) * blockDim.z + threadIdx.z;
@@ -44,26 +45,42 @@ __device__ __forceinline__ void vti_inner_body(
   const size_t iptr = static_cast<size_t>(ix + ni1)
                     + static_cast<size_t>(iy + nj1) * siz_iy
                     + static_cast<size_t>(iz + nk1) * siz_iz;
+  auto xi_x_a = make_cview<UseFP16>(xi_x, scales_metric(scales, 1));
+  auto xi_y_a = make_cview<UseFP16>(xi_y, scales_metric(scales, 2));
+  auto xi_z_a = make_cview<UseFP16>(xi_z, scales_metric(scales, 3));
+  auto eta_x_a = make_cview<UseFP16>(eta_x, scales_metric(scales, 4));
+  auto eta_y_a = make_cview<UseFP16>(eta_y, scales_metric(scales, 5));
+  auto eta_z_a = make_cview<UseFP16>(eta_z, scales_metric(scales, 6));
+  auto zeta_x_a = make_cview<UseFP16>(zeta_x, scales_metric(scales, 7));
+  auto zeta_y_a = make_cview<UseFP16>(zeta_y, scales_metric(scales, 8));
+  auto zeta_z_a = make_cview<UseFP16>(zeta_z, scales_metric(scales, 9));
+  auto slw_a = make_cview<UseFP16>(slw, scales_medium(scales, 0));
+  auto c11_a = make_cview<UseFP16>(c11, scales_medium(scales, 4));
+  auto c13_a = make_cview<UseFP16>(c13, scales_medium(scales, 6));
+  auto c33_a = make_cview<UseFP16>(c33, scales_medium(scales, 15));
+  auto c55_a = make_cview<UseFP16>(c55, scales_medium(scales, 22));
+  auto c66_a = make_cview<UseFP16>(c66, scales_medium(scales, 24));
 
-  const float* __restrict__ Vx = w_cur + kCmpVx * siz_icmp;
-  const float* __restrict__ Vy = w_cur + kCmpVy * siz_icmp;
-  const float* __restrict__ Vz = w_cur + kCmpVz * siz_icmp;
-  const float* __restrict__ Txx = w_cur + kCmpTxx * siz_icmp;
-  const float* __restrict__ Tyy = w_cur + kCmpTyy * siz_icmp;
-  const float* __restrict__ Tzz = w_cur + kCmpTzz * siz_icmp;
-  const float* __restrict__ Txy = w_cur + kCmpTxy * siz_icmp;
-  const float* __restrict__ Txz = w_cur + kCmpTxz * siz_icmp;
-  const float* __restrict__ Tyz = w_cur + kCmpTyz * siz_icmp;
-
-  float* __restrict__ hVx = w_rhs + kCmpVx * siz_icmp;
-  float* __restrict__ hVy = w_rhs + kCmpVy * siz_icmp;
-  float* __restrict__ hVz = w_rhs + kCmpVz * siz_icmp;
-  float* __restrict__ hTxx = w_rhs + kCmpTxx * siz_icmp;
-  float* __restrict__ hTyy = w_rhs + kCmpTyy * siz_icmp;
-  float* __restrict__ hTzz = w_rhs + kCmpTzz * siz_icmp;
-  float* __restrict__ hTxy = w_rhs + kCmpTxy * siz_icmp;
-  float* __restrict__ hTxz = w_rhs + kCmpTxz * siz_icmp;
-  float* __restrict__ hTyz = w_rhs + kCmpTyz * siz_icmp;
+  const cgfd3d::BaseWave<UseFP16, true> cur(w_cur, siz_icmp, scales);
+  cgfd3d::BaseWave<UseFP16, false> rhs(w_rhs, siz_icmp, scales);
+  auto Vx = cur.Vx;
+  auto Vy = cur.Vy;
+  auto Vz = cur.Vz;
+  auto Txx = cur.Txx;
+  auto Tyy = cur.Tyy;
+  auto Tzz = cur.Tzz;
+  auto Txy = cur.Txy;
+  auto Txz = cur.Txz;
+  auto Tyz = cur.Tyz;
+  auto hVx = rhs.Vx;
+  auto hVy = rhs.Vy;
+  auto hVz = rhs.Vz;
+  auto hTxx = rhs.Txx;
+  auto hTyy = rhs.Tyy;
+  auto hTzz = rhs.Tzz;
+  auto hTxy = rhs.Txy;
+  auto hTxz = rhs.Txz;
+  auto hTyz = rhs.Tyz;
 
   const float DxVx = fd_drp_dx<DX>(Vx, iptr);
   const float DyVx = fd_drp_dy<DY>(Vx, iptr, siz_iy);
@@ -94,15 +111,15 @@ __device__ __forceinline__ void vti_inner_body(
   const float DyTyz = fd_drp_dy<DY>(Tyz, iptr, siz_iy);
   const float DzTyz = fd_drp_dz<DZ>(Tyz, iptr, siz_iz);
 
-  const float xix = xi_x[iptr], xiy = xi_y[iptr], xiz = xi_z[iptr];
-  const float etx = eta_x[iptr], ety = eta_y[iptr], etz = eta_z[iptr];
-  const float ztx = zeta_x[iptr], zty = zeta_y[iptr], ztz = zeta_z[iptr];
-  const float slw_l = slw[iptr];
-  const float C11 = c11[iptr];
-  const float C13 = c13[iptr];
-  const float C33 = c33[iptr];
-  const float C55 = c55[iptr];
-  const float C66 = c66[iptr];
+  const float xix = xi_x_a[iptr], xiy = xi_y_a[iptr], xiz = xi_z_a[iptr];
+  const float etx = eta_x_a[iptr], ety = eta_y_a[iptr], etz = eta_z_a[iptr];
+  const float ztx = zeta_x_a[iptr], zty = zeta_y_a[iptr], ztz = zeta_z_a[iptr];
+  const float slw_l = slw_a[iptr];
+  const float C11 = c11_a[iptr];
+  const float C13 = c13_a[iptr];
+  const float C33 = c33_a[iptr];
+  const float C55 = c55_a[iptr];
+  const float C66 = c66_a[iptr];
   const float C12 = C11 - 2.0 * C66;
 
   const float outVx = slw_l * (
@@ -160,17 +177,17 @@ __device__ __forceinline__ void vti_inner_body(
   const bool skip_vel = masked || (top_free && k_abs >= vel_fs_min);
   const bool skip_stress = masked || (top_free && k_abs >= stress_fs_min);
   if (!skip_vel) {
-    rk_combine_comp(comb, kCmpVx, siz_icmp, iptr, outVx);
-    rk_combine_comp(comb, kCmpVy, siz_icmp, iptr, outVy);
-    rk_combine_comp(comb, kCmpVz, siz_icmp, iptr, outVz);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpVx, siz_icmp, iptr, outVx);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpVy, siz_icmp, iptr, outVy);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpVz, siz_icmp, iptr, outVz);
   }
   if (!skip_stress) {
-    rk_combine_comp(comb, kCmpTxx, siz_icmp, iptr, outTxx);
-    rk_combine_comp(comb, kCmpTyy, siz_icmp, iptr, outTyy);
-    rk_combine_comp(comb, kCmpTzz, siz_icmp, iptr, outTzz);
-    rk_combine_comp(comb, kCmpTxy, siz_icmp, iptr, outTxy);
-    rk_combine_comp(comb, kCmpTxz, siz_icmp, iptr, outTxz);
-    rk_combine_comp(comb, kCmpTyz, siz_icmp, iptr, outTyz);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTxx, siz_icmp, iptr, outTxx);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTyy, siz_icmp, iptr, outTyy);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTzz, siz_icmp, iptr, outTzz);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTxy, siz_icmp, iptr, outTxy);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTxz, siz_icmp, iptr, outTxz);
+    rk_combine_comp<UseFP16>(comb, scales, kCmpTyz, siz_icmp, iptr, outTyz);
   }
 }
 
@@ -186,13 +203,20 @@ vti_inner_kernel(
     const float* c11, const float* c13, const float* c33,
     const float* c55, const float* c66, const float* slw,
     rk_combine_t comb, int top_free, int vel_fs_min,
-    int stress_fs_min) {
-  vti_inner_body<DX, DY, DZ>(
-      w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+    int stress_fs_min, int quantized, const float* scales) {
+  if (quantized) {
+    vti_inner_body<DX, DY, DZ, true>(w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
       ni1, nj1, nk1, ni, nj, nk,
       xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
       c11, c13, c33, c55, c66, slw, comb, top_free, vel_fs_min,
-      stress_fs_min);
+      stress_fs_min, scales);
+  } else {
+    vti_inner_body<DX, DY, DZ, false>(w_cur, w_rhs, siz_icmp, siz_iy, siz_iz,
+      ni1, nj1, nk1, ni, nj, nk,
+      xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z,
+      c11, c13, c33, c55, c66, slw, comb, top_free, vel_fs_min,
+      stress_fs_min, scales);
+  };
 }
 
 } // namespace
@@ -208,7 +232,8 @@ void sv_curv_col_el_vti_rhs_inner(
     const float* c55, const float* c66, const float* slw,
     int dir_x, int dir_y, int dir_z,
     rk_combine_t comb, int top_free, int vel_fs_min,
-    int stress_fs_min) {
+    int stress_fs_min,
+    int quantized, const float* scales) {
   dim3 block(INNER_BLOCK_X, INNER_BLOCK_Y, INNER_BLOCK_Z);
   dim3 grid((ni + block.x - 1) / block.x,
             (nj + block.y - 1) / block.y,
@@ -220,7 +245,7 @@ void sv_curv_col_el_vti_rhs_inner(
       ni1, nj1, nk1, ni, nj, nk, \
       xi_x, xi_y, xi_z, eta_x, eta_y, eta_z, zeta_x, zeta_y, zeta_z, \
       c11, c13, c33, c55, c66, slw, comb, top_free, vel_fs_min, \
-      stress_fs_min)
+      stress_fs_min, quantized, scales)
   switch (code) {
     case 0: CG3D_VTI_LAUNCH(0, 0, 0); break;
     case 1: CG3D_VTI_LAUNCH(0, 0, 1); break;

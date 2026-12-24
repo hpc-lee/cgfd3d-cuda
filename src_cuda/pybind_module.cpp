@@ -195,9 +195,10 @@ float* device_float_ptr(const py::object& tensor, const std::string& name) {
   }
   const std::string dtype =
       py::str(tensor.attr("dtype")).cast<std::string>();
-  if (dtype.find("float32") == std::string::npos) {
+  if (dtype.find("float32") == std::string::npos &&
+      dtype.find("float16") == std::string::npos) {
     throw std::runtime_error(name + " has dtype " + dtype +
-                             ", expected torch.float32");
+                             ", expected torch.float32 or torch.float16");
   }
   if (tensor.attr("numel")().cast<int64_t>() <= 0) {
     throw std::runtime_error(name + " is empty");
@@ -330,6 +331,9 @@ PYBIND11_MODULE(_cuda, m) {
            py::arg("aux_rhs") = py::none(),
            py::arg("aux_end") = py::none())
       .def("apply_ablexp", &Simulation::apply_ablexp)
+      .def("lowmem", &Simulation::lowmem)
+      .def("lowmem_rk_combine_tmp", &Simulation::lowmem_rk_combine_tmp,
+           py::arg("coef_a"))
       .def("pgvad",
            [](const Simulation& s) -> py::object {
              auto data = s.pgvad();

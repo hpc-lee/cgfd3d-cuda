@@ -15,6 +15,6 @@ void sv_curv_col_el_iso_rhs_inner(
     const float* lam, const float* mu, const float* slw,
     int dir_x, int dir_y, int dir_z,
     rk_combine_t comb, int top_free, int vel_fs_min,
-    int stress_fs_min);
+    int stress_fs_min, int quantized, const float* scales);
 
 #endif
