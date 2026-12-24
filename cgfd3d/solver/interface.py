@@ -6,6 +6,8 @@ from typing import Any, Dict
 
 import torch
 
+from .contract import solver_ncmp
+
 ABI_VERSION = 1
 
 _METRIC_NAMES = (
@@ -64,7 +66,15 @@ def _active_medium_names(md, medium_kind: int) -> set:
     elif medium_kind == 4:
         active = set(names)
     elif medium_kind == 5:
-        active = {"rho", "lambda", "mu"}
+        visco_kind = int(getattr(md, "visco_kind", 0))
+        if visco_kind == 1:
+            active = {"rho", "lambda", "mu", "Qs"}
+        else:
+            n = int(getattr(md, "nmaxwell", 0))
+            active = {"rho", "lambda", "mu", "Qp", "Qs"}
+            for m in range(n):
+                active.add(f"Ylam{m + 1}")
+                active.add(f"Ymu{m + 1}")
     else:
         raise RuntimeError(f"unsupported medium kind: {medium_kind}")
     missing = active - names
@@ -80,7 +90,7 @@ def simulation_setup(
     inputs, md, params: Dict[str, Any], buffers: Dict[str, torch.Tensor]
 ) -> tuple[list[int], list[float], list[int], list[str]]:
     """Flatten primitive setup metadata and device pointers for the extension."""
-    ncmp = 9
+    ncmp = solver_ncmp(md)
     ni, nj, nk = int(inputs.ni), int(inputs.nj), int(inputs.nk)
     nx, ny, nz = int(inputs.nx), int(inputs.ny), int(inputs.nz)
     siz_icmp = nx * ny * nz
@@ -90,6 +100,11 @@ def simulation_setup(
     pml_rows = bdata["pml"]
     top_free = int(boundary["z_top"]["free_surf"]) == 1
     medium_kind = _scalar_int(md.kind)
+    visco_kind = int(getattr(md, "visco_kind", 0))
+    nmaxwell = int(getattr(md, "nmaxwell", 0))
+    qs_freq = float(getattr(
+        md, "visco_Qs_freq", params.get("Qs_freq", 0.0)
+    ))
     steps = int(params["steps"])
     chunk_steps = int(params.get("chunk_steps", 10))
     dt = float(params["dt"])
@@ -159,7 +174,7 @@ def simulation_setup(
         int(getattr(inputs, "neigh_y_back", -1)),
         int(getattr(inputs, "neigh_z_low", -1)),
         int(getattr(inputs, "neigh_z_high", -1)),
-        medium_kind, steps, chunk_steps,
+        medium_kind, visco_kind, nmaxwell, steps, chunk_steps,
         src_total, src_max_nt, src_max_stage, src_max_ext,
         src_force, src_moment, combine_count,
         1 if top_free else 0,
@@ -167,7 +182,7 @@ def simulation_setup(
         accum_stride,
         ablexp_enable,
     ]
-    vf: list[float] = [dt, t0]
+    vf: list[float] = [dt, t0, qs_freq]
     names: list[str] = []
 
     # ------------------------------------------------------------------
@@ -369,4 +384,22 @@ def simulation_setup(
     add("boundary_ablexp_Ez", required=False, expected=nz)
     for key in snap_ptr_keys:
         add(key, required=False)
+    extra_keys: list[str] = []
+    if medium_kind == 4:
+        extra_keys = [
+            "c12", "c14", "c16",
+            "c22", "c23", "c24", "c25", "c26",
+            "c34", "c36",
+            "c44", "c45", "c46",
+            "c56",
+        ]
+    elif medium_kind == 5 and visco_kind == 2:
+        extra_keys = ["Qp", "Qs", "wl"]
+        for m in range(nmaxwell):
+            extra_keys.extend([f"Ylam{m + 1}", f"Ymu{m + 1}"])
+    elif medium_kind == 5 and visco_kind == 1:
+        extra_keys = ["Qs"]
+    for name in extra_keys:
+        expected = nmaxwell if name == "wl" else siz_icmp
+        add(f"medium_{name}", expected=expected)
     return vi, vf, ptrs, names

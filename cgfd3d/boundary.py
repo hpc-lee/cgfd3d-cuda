@@ -510,12 +510,12 @@ def _free_surface_matrices(inputs, md, nx, ny, ni1, ni2, nj1, nj2, nk2):
         ab, ac = _aniso_abc(comps, m)
         return ab, ac, None
     if kind == 5:  # viscoelastic isotropic
-        if int(getattr(md, "visco_kind", 0)) != 2:
-            return None
         lam = _medium_plane(md, "lambda", nk2, nj1, nj2, ni1, ni2)
         mu = _medium_plane(md, "mu", nk2, nj1, nj2, ni1, ni2)
         _, ab, ac = _iso_abc(m, lam, mu)
-        dmat = _visco_d_matrix(inputs, m, nk2, nj1, nj2, ni1, ni2)
+        dmat = None
+        if int(getattr(md, "visco_kind", 0)) == 2:
+            dmat = _visco_d_matrix(inputs, m, nk2, nj1, nj2, ni1, ni2)
         return ab, ac, dmat
     return None
 

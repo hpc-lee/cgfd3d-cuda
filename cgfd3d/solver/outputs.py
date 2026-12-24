@@ -30,7 +30,7 @@ def estimate_snapshot_bytes(cfg: SimulationConfig, steps: int) -> int:
             ncomp += 3
         if snap.save_stress:
             ncomp += 1 if is_acoustic else 6
-        if snap.save_strain and cfg.medium.kind in (2, 5):
+        if snap.save_strain and not is_acoustic:
             ncomp += 6
         total += frames * npoints * ncomp * 4
     return total
@@ -106,19 +106,24 @@ class _SnapshotWriter:
                 )
         if int(meta["out_stress"]) == 1:
             if is_acoustic:
-                self.variables["P"] = _create_f4_variable(
-                    self.ds, "P", dims
+                self.variables["Tii"] = _create_f4_variable(
+                    self.ds, "Tii", dims
                 )
             else:
                 for name in ("Txx", "Tyy", "Tzz", "Txy", "Txz", "Tyz"):
                     self.variables[name] = _create_f4_variable(
                         self.ds, name, dims
                     )
-        if int(meta["out_strain"]) == 1 and not is_acoustic:
-            for name in ("Exx", "Eyy", "Ezz", "Exy", "Exz", "Eyz"):
-                self.variables[name] = _create_f4_variable(
-                    self.ds, name, dims
-                )
+        if int(meta["out_strain"]) == 1:
+            if is_acoustic:
+                # The original acoustic snapshot layout defines Eii but does
+                # not populate it; keep the variable for format parity.
+                self.ds.createVariable("Eii", "f4", dims)
+            else:
+                for name in ("Exx", "Eyy", "Ezz", "Exy", "Exz", "Eyz"):
+                    self.variables[name] = _create_f4_variable(
+                        self.ds, name, dims
+                    )
         self.ds.setncattr(
             "first_index_to_snapshot_output",
             torch.tensor([

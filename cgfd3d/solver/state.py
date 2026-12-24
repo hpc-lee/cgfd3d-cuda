@@ -107,7 +107,13 @@ class WaveLevels:
         ni1, ni2, nj1, nj2, nk1, nk2 = self._bounds
         if ni2 < ni1 or nj2 < nj1 or nk2 < nk1:
             return
-        wave = self.end.view(self.ncmp, self.nz, self.ny, self.nx)
+        # ABLEXP damps the base wavefield components (9 elastic or 4
+        # acoustic); GMB memory variables are left untouched as in the
+        # reference solver.
+        nbase = 4 if self.ncmp == 4 else min(9, self.ncmp)
+        wave = self.end[:nbase * self.nz * self.ny * self.nx].view(
+            nbase, self.nz, self.ny, self.nx
+        )
         ex = self._ablexp_ex[ni1:ni2 + 1].reshape(1, 1, 1, -1)
         ey = self._ablexp_ey[nj1:nj2 + 1].reshape(1, 1, -1, 1)
         ez = self._ablexp_ez[nk1:nk2 + 1].reshape(1, -1, 1, 1)

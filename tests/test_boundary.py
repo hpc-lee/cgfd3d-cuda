@@ -558,18 +558,23 @@ class TestFreeSurface(unittest.TestCase):
             self.assertFalse(bool(vx[mask].any()))
             self.assertFalse(bool(vy[mask].any()))
 
-    def test_acoustic_and_graves_free_surfaces_have_zero_matrices(self):
+    def test_acoustic_free_surface_has_zero_matrices_graves_has_iso(self):
         total = self.gd.nx * self.gd.ny * 9
-        for md in (
-            _stub_md(1, self.idx, self.shape),
-            _stub_md(5, self.idx, self.shape, visco_kind=1),
-        ):
-            res = prepare_boundary(self.params, self.gd, md, 0.001)
-            self.assertEqual(res["is_enable_free"], 1)
-            self.assertEqual(res["timg"], 1)
-            for key in ("matVx2Vz2", "matVy2Vz2", "matD"):
-                self.assertEqual(res[key].numel(), total)
-                self.assertFalse(bool(res[key].any()))
+        md_ac = _stub_md(1, self.idx, self.shape)
+        res = prepare_boundary(self.params, self.gd, md_ac, 0.001)
+        self.assertEqual(res["is_enable_free"], 1)
+        self.assertEqual(res["timg"], 1)
+        for key in ("matVx2Vz2", "matVy2Vz2", "matD"):
+            self.assertEqual(res[key].numel(), total)
+            self.assertFalse(bool(res[key].any()))
+        md_gr = _stub_md(5, self.idx, self.shape, visco_kind=1)
+        res = prepare_boundary(self.params, self.gd, md_gr, 0.001)
+        self.assertEqual(res["is_enable_free"], 1)
+        self.assertEqual(res["timg"], 1)
+        self.assertTrue(bool(res["matVx2Vz2"].any()))
+        self.assertTrue(bool(res["matVy2Vz2"].any()))
+        self.assertEqual(res["matD"].numel(), total)
+        self.assertFalse(bool(res["matD"].any()))
 
     def test_free_on_non_top_face_gives_metadata_and_zero_matrices(self):
         params = _blank_params()
@@ -702,7 +707,7 @@ class TestBoundaryWithGridAndMedium(unittest.TestCase):
         })
         res_g = prepare_boundary(self._params(), self.gd, graves, 0.001)
         self.assertEqual(res_g["is_enable_free"], 1)
-        self.assertFalse(bool(res_g["matVx2Vz2"].any()))
+        self.assertTrue(bool(res_g["matVx2Vz2"].any()))
         self.assertFalse(bool(res_g["matD"].any()))
 
     def test_acoustic_free_surface_uses_zero_matrices(self):

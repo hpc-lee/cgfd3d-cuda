@@ -42,17 +42,22 @@ __device__ __forceinline__ void rk_combine_comp(
   rk_combine_elem(c, c.pre, c.tmp, c.end, off, rhs);
 }
 
-// Combine all nine components at a point whose full right-hand side is
-// final (used by PML points and the source-footprint combine pass).
-__device__ __forceinline__ void rk_combine_nine_from_rhs(
+// Combine the base components at a point whose right-hand side is final
+// (used by PML points, the source-footprint combine pass, and acoustic).
+__device__ __forceinline__ void rk_combine_base_from_rhs(
     const rk_combine_t& c, const float* w_rhs, size_t siz_icmp,
-    size_t iptr) {
+    size_t iptr, int nbase) {
   if (c.stage_kind < 0) return;
-  #pragma unroll
-  for (int comp = 0; comp < NCMP; ++comp) {
+  for (int comp = 0; comp < nbase; ++comp) {
     const size_t off = static_cast<size_t>(comp) * siz_icmp + iptr;
     rk_combine_comp(c, comp, siz_icmp, iptr, w_rhs[off]);
   }
+}
+
+__device__ __forceinline__ void rk_combine_nine_from_rhs(
+    const rk_combine_t& c, const float* w_rhs, size_t siz_icmp,
+    size_t iptr) {
+  rk_combine_base_from_rhs(c, w_rhs, siz_icmp, iptr, NCMP);
 }
 
 // ---------------------------------------------------------------------------

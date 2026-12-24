@@ -4,6 +4,15 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable
 
+def solver_ncmp(md) -> int:
+    kind = int(getattr(md, "kind", 0))
+    if kind == 1:
+        return 4
+    if kind == 5 and int(getattr(md, "visco_kind", 0)) == 2:
+        return 9 + 6 * int(getattr(md, "nmaxwell", 0))
+    return 9
+
+
 METADATA_KEYS = frozenset({
     "steps", "ncmp", "medium_type", "visco_type", "is_acoustic",
     "cmp_names", "receivers", "lines", "snapshots",
@@ -39,7 +48,7 @@ def snapshot_fields(info: Dict[str, Any]) -> tuple:
         fields.extend(("Vx", "Vy", "Vz"))
     if int(info.get("out_stress", 0)) == 1:
         if int(info.get("is_acoustic", 0)) == 1:
-            fields.append("P")
+            fields.append("Tii")
         else:
             fields.extend(("Txx", "Tyy", "Tzz", "Txy", "Txz", "Tyz"))
     if int(info.get("out_strain", 0)) == 1 and (

@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include "fd_t.h"
+#include "medium_view.hpp"
 
 struct PmlFaceDesc {
   int idim, iside;
@@ -15,8 +16,8 @@ struct PmlFaceDesc {
   float* D;
   float* aux_cur;
   float* aux_rhs;
-  size_t layer_offset; // offset within the auxiliary layer row
-  size_t aux_siz;      // elements in one component block of this face
+  size_t layer_offset;
+  size_t aux_siz;
 };
 
 struct PmlLaunchDesc {
@@ -25,18 +26,17 @@ struct PmlLaunchDesc {
   int total_blocks;
 };
 
-void sv_curv_col_boundary_free(
+// Elastic/VTI/anisotropic/viscoelastic free-surface traction image + vlow.
+void sv_curv_col_boundary_free_elastic(
     float* w_cur, float* w_rhs,
     size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int ni, int nj, int nk, int nk2,
     const float* xi_x, const float* xi_y, const float* xi_z,
     const float* eta_x, const float* eta_y, const float* eta_z,
     const float* zeta_x, const float* zeta_y, const float* zeta_z,
-    const float* jac, const float* lam, const float* mu,
-    const float* slw,
+    const cgfd3d::MediumView& mv,
     int dir_x, int dir_y, int dir_z, rk_combine_t comb,
-    int top_free, int fdz_last_indx,
-    float* matVx2Vz, float* matVy2Vz);
+    int top_free, int fdz_last_indx);
 
 void sv_curv_col_boundary_source(
     float* w_rhs, size_t siz_icmp,
@@ -44,6 +44,7 @@ void sv_curv_col_boundary_source(
     int src_total_number, int src_max_nt, int src_max_stage,
     int src_max_ext, int src_it, int src_istage,
     int src_force_actived, int src_moment_actived,
+    int is_acoustic,
     const int* src_it_begin, const int* src_it_end,
     const int* src_ext_num, const int* src_ext_indx,
     const float* src_ext_coef,
@@ -57,17 +58,17 @@ void sv_curv_col_boundary_pml(
     const float* xi_x, const float* xi_y, const float* xi_z,
     const float* eta_x, const float* eta_y, const float* eta_z,
     const float* zeta_x, const float* zeta_y, const float* zeta_z,
-    const float* lam, const float* mu, const float* slw,
+    const cgfd3d::MediumView& mv, int nbase,
     int dir_x, int dir_y, int dir_z, rk_combine_t comb,
     const float* aux_pre, float* aux_tmp, float* aux_end,
-    PmlLaunchDesc pml, float* matVx2Vz, float* matVy2Vz,
-    int top_free, int nk2);
+    PmlLaunchDesc pml, int top_free, int nk2);
 
 void sv_curv_col_boundary_source_combine(
-    float* w_rhs, size_t siz_icmp, int count, const int* index,
-    rk_combine_t comb);
+    float* w_rhs, size_t siz_icmp, int nbase, int count,
+    const int* index, rk_combine_t comb);
 
 void sv_curv_col_ablexp_apply(
     float* w_end, size_t siz_icmp, size_t siz_iy, size_t siz_iz,
     int ni1, int nj1, int nk1, int ni, int nj, int nk,
-    const float* Ex, const float* Ey, const float* Ez, int enabled);
+    const float* Ex, const float* Ey, const float* Ez,
+    int nbase, int enabled);

@@ -6,6 +6,8 @@ from typing import Any, Dict, Optional, Sequence
 
 import torch
 
+from .contract import solver_ncmp
+
 _METRIC_NAMES = (
     "jac",
     "xi_x", "xi_y", "xi_z",
@@ -113,7 +115,7 @@ def allocate_device_buffers(inputs, md, params: Dict[str, Any],
     ny = int(inputs.ny)
     nz = int(inputs.nz)
     siz_icmp = nx * ny * nz
-    ncmp = 9
+    ncmp = solver_ncmp(md)
 
     buffers: Dict[str, torch.Tensor] = {}
     bdata = params["boundary_data"]
@@ -150,15 +152,18 @@ def allocate_device_buffers(inputs, md, params: Dict[str, Any],
             getattr(inputs, name), torch.float32, device
         )
 
-    # Medium components.
+    # Medium components (all grid-valued components plus GMB wl).
     for name in md.component_names():
-        if name in (
-            "rho", "kappa", "lambda", "mu",
-            "c11", "c13", "c15", "c33", "c35", "c55", "c66",
-        ):
-            buffers[f"medium_{name}"] = _to_gpu(
-                md.raw_component(name), torch.float32, device
-            )
+        if name == "wl":
+            continue
+        buffers[f"medium_{name}"] = _to_gpu(
+            md.raw_component(name), torch.float32, device
+        )
+    if md.kind == 5 and int(getattr(md, "visco_kind", 0)) == 2:
+        wl = md.wl
+        if wl is None:
+            raise RuntimeError("missing GMB wl tensor")
+        buffers["medium_wl"] = _to_gpu(wl, torch.float32, device)
 
     # Source arrays/metadata (empty arrays when inactive).
     source = getattr(inputs, "source", None) or {}
@@ -354,11 +359,12 @@ def allocate_device_buffers(inputs, md, params: Dict[str, Any],
         local_nj, _ = _local_block_counts(gj1, ngj, inc_j, gj0, gj0 + nj_l)
         local_nk, _ = _local_block_counts(gk1, ngk, inc_k, gk0, gk0 + nk_l)
         ncomp = 0
+        is_acoustic = int(md.kind) == 1
         if int(snap.get("save_velocity", 0)) == 1:
             ncomp += 3
         if int(snap.get("save_stress", 0)) == 1:
-            ncomp += 6
-        if int(snap.get("save_strain", 0)) == 1:
+            ncomp += 1 if is_acoustic else 6
+        if int(snap.get("save_strain", 0)) == 1 and not is_acoustic:
             ncomp += 6
         it1 = int(snap.get("time_start", 0))
         dit = int(snap.get("time_incre", 1))

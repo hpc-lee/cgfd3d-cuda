@@ -16,8 +16,10 @@
 #include "simulation.hpp"
 
 #include "constants.h"
+#include "constants.hpp"
 #include "fd_t.h"
 #include "cuda_common.h"
+#include "medium_view.hpp"
 
 #include "sv_curv_col_el_iso_gpu.h"
 #include "sv_curv_col_boundary_gpu.cuh"
@@ -180,10 +182,104 @@ __global__ void __launch_bounds__(256) sample_accum_kernel(
 // ---------------------------------------------------------------------------
 // Snapshot frame staging kernel
 // ---------------------------------------------------------------------------
+__device__ __forceinline__ bool solve6x6(
+    double a[6][6], double b[6], double x[6]) {
+  for (int col = 0; col < 6; ++col) {
+    int piv = col;
+    double maxv = fabs(a[col][col]);
+    for (int r = col + 1; r < 6; ++r) {
+      const double v = fabs(a[r][col]);
+      if (v > maxv) { maxv = v; piv = r; }
+    }
+    if (maxv == 0.0) return false;
+    if (piv != col) {
+      for (int c = 0; c < 6; ++c) {
+        const double tmp = a[col][c];
+        a[col][c] = a[piv][c];
+        a[piv][c] = tmp;
+      }
+      const double tb = b[col]; b[col] = b[piv]; b[piv] = tb;
+    }
+    const double diag = a[col][col];
+    for (int c = col; c < 6; ++c) a[col][c] /= diag;
+    b[col] /= diag;
+    for (int r = 0; r < 6; ++r) {
+      if (r == col) continue;
+      const double f = a[r][col];
+      if (f == 0.0) continue;
+      for (int c = col; c < 6; ++c) a[r][c] -= f * a[col][c];
+      b[r] -= f * b[col];
+    }
+  }
+  for (int i = 0; i < 6; ++i) x[i] = b[i];
+  return true;
+}
+
+__device__ __forceinline__ void stress_to_strain(
+    const cgfd3d::MediumView& mv, size_t iptr,
+    float Txx, float Tyy, float Tzz, float Txy, float Txz, float Tyz,
+    float& Exx, float& Eyy, float& Ezz,
+    float& Exy, float& Exz, float& Eyz) {
+  if (mv.kind == 2 || mv.kind == 5) {
+    const float lam = mv.lambda[iptr];
+    const float mu = mv.mu[iptr];
+    const float E1 = (lam + mu) / (mu * (3.0f * lam + 2.0f * mu));
+    const float E2 = -lam / (2.0f * mu * (3.0f * lam + 2.0f * mu));
+    const float E3 = 1.0f / mu;
+    const float E0 = E2 * (Txx + Tyy + Tzz);
+    const float diff = E2 - E1;
+    Exx = E0 - diff * Txx;
+    Eyy = E0 - diff * Tyy;
+    Ezz = E0 - diff * Tzz;
+    Exy = 0.5f * E3 * Txy;
+    Exz = 0.5f * E3 * Txz;
+    Eyz = 0.5f * E3 * Tyz;
+    return;
+  }
+  double C[6][6];
+  for (int r = 0; r < 6; ++r) for (int c = 0; c < 6; ++c) C[r][c] = 0.0;
+  if (mv.kind == 3) {
+    const double c11 = mv.c11[iptr], c13 = mv.c13[iptr],
+                 c33 = mv.c33[iptr], c55 = mv.c55[iptr],
+                 c66 = mv.c66[iptr];
+    const double c12 = c11 - 2.0 * c66;
+    C[0][0] = c11; C[0][1] = c12; C[0][2] = c13;
+    C[1][0] = c12; C[1][1] = c11; C[1][2] = c13;
+    C[2][0] = c13; C[2][1] = c13; C[2][2] = c33;
+    C[3][3] = c55; C[4][4] = c55; C[5][5] = c66;
+  } else {
+    const double c11 = mv.c11[iptr], c12 = mv.c12[iptr],
+                 c13 = mv.c13[iptr], c14 = mv.c14[iptr],
+                 c15 = mv.c15[iptr], c16 = mv.c16[iptr],
+                 c22 = mv.c22[iptr], c23 = mv.c23[iptr],
+                 c24 = mv.c24[iptr], c25 = mv.c25[iptr],
+                 c26 = mv.c26[iptr], c33 = mv.c33[iptr],
+                 c34 = mv.c34[iptr], c35 = mv.c35[iptr],
+                 c36 = mv.c36[iptr], c44 = mv.c44[iptr],
+                 c45 = mv.c45[iptr], c46 = mv.c46[iptr],
+                 c55 = mv.c55[iptr], c56 = mv.c56[iptr],
+                 c66 = mv.c66[iptr];
+    C[0][0] = c11; C[0][1] = c12; C[0][2] = c13; C[0][3] = c14; C[0][4] = c15; C[0][5] = c16;
+    C[1][0] = c12; C[1][1] = c22; C[1][2] = c23; C[1][3] = c24; C[1][4] = c25; C[1][5] = c26;
+    C[2][0] = c13; C[2][1] = c23; C[2][2] = c33; C[2][3] = c34; C[2][4] = c35; C[2][5] = c36;
+    C[3][0] = c14; C[3][1] = c24; C[3][2] = c34; C[3][3] = c44; C[3][4] = c45; C[3][5] = c46;
+    C[4][0] = c15; C[4][1] = c25; C[4][2] = c35; C[4][3] = c45; C[4][4] = c55; C[4][5] = c56;
+    C[5][0] = c16; C[5][1] = c26; C[5][2] = c36; C[5][3] = c46; C[5][4] = c56; C[5][5] = c66;
+  }
+  double rhs[6] = {Txx, Tyy, Tzz, Tyz, Txz, Txy};
+  double sol[6] = {0, 0, 0, 0, 0, 0};
+  solve6x6(C, rhs, sol);
+  Exx = static_cast<float>(sol[0]);
+  Eyy = static_cast<float>(sol[1]);
+  Ezz = static_cast<float>(sol[2]);
+  Eyz = static_cast<float>(sol[3]);
+  Exz = static_cast<float>(sol[4]);
+  Exy = static_cast<float>(sol[5]);
+}
+
 __global__ void __launch_bounds__(256) snapshot_frame_kernel(
     const float* __restrict__ w_end,
-    const float* __restrict__ lam3d,
-    const float* __restrict__ mu3d,
+    cgfd3d::MediumView mv,
     float* __restrict__ out_buf,
     int frame_idx, int frame_elems, int lni, int lnj, int lnk,
     int i1, int j1, int k1, int di, int dj, int dk,
@@ -206,15 +302,15 @@ __global__ void __launch_bounds__(256) snapshot_frame_kernel(
   const size_t base = static_cast<size_t>(frame_idx)
                     * static_cast<size_t>(ncomp) * fe
                     + static_cast<size_t>(idx);
-  const float* Vx = w_end + kCmpVx * siz_icmp;
-  const float* Vy = w_end + kCmpVy * siz_icmp;
-  const float* Vz = w_end + kCmpVz * siz_icmp;
-  const float* Txx = w_end + kCmpTxx * siz_icmp;
-  const float* Tyy = w_end + kCmpTyy * siz_icmp;
-  const float* Tzz = w_end + kCmpTzz * siz_icmp;
-  const float* Txy = w_end + kCmpTxy * siz_icmp;
-  const float* Txz = w_end + kCmpTxz * siz_icmp;
-  const float* Tyz = w_end + kCmpTyz * siz_icmp;
+  const float* Vx = w_end + cgfd3d::kCmpVx * siz_icmp;
+  const float* Vy = w_end + cgfd3d::kCmpVy * siz_icmp;
+  const float* Vz = w_end + cgfd3d::kCmpVz * siz_icmp;
+  const float* Txx = w_end + cgfd3d::kCmpTxx * siz_icmp;
+  const float* Tyy = w_end + cgfd3d::kCmpTyy * siz_icmp;
+  const float* Tzz = w_end + cgfd3d::kCmpTzz * siz_icmp;
+  const float* Txy = w_end + cgfd3d::kCmpTxy * siz_icmp;
+  const float* Txz = w_end + cgfd3d::kCmpTxz * siz_icmp;
+  const float* Tyz = w_end + cgfd3d::kCmpTyz * siz_icmp;
   int c = 0;
   if (out_vel) {
     out_buf[base + static_cast<size_t>(c++) * fe] = Vx[iptr];
@@ -222,30 +318,28 @@ __global__ void __launch_bounds__(256) snapshot_frame_kernel(
     out_buf[base + static_cast<size_t>(c++) * fe] = Vz[iptr];
   }
   if (out_stress) {
-    out_buf[base + static_cast<size_t>(c++) * fe] = Txx[iptr];
-    out_buf[base + static_cast<size_t>(c++) * fe] = Tyy[iptr];
-    out_buf[base + static_cast<size_t>(c++) * fe] = Tzz[iptr];
-    out_buf[base + static_cast<size_t>(c++) * fe] = Txy[iptr];
-    out_buf[base + static_cast<size_t>(c++) * fe] = Txz[iptr];
-    out_buf[base + static_cast<size_t>(c++) * fe] = Tyz[iptr];
+    if (mv.kind == 1) {
+      out_buf[base + static_cast<size_t>(c++) * fe] = Txx[iptr];
+    } else {
+      out_buf[base + static_cast<size_t>(c++) * fe] = Txx[iptr];
+      out_buf[base + static_cast<size_t>(c++) * fe] = Tyy[iptr];
+      out_buf[base + static_cast<size_t>(c++) * fe] = Tzz[iptr];
+      out_buf[base + static_cast<size_t>(c++) * fe] = Txy[iptr];
+      out_buf[base + static_cast<size_t>(c++) * fe] = Txz[iptr];
+      out_buf[base + static_cast<size_t>(c++) * fe] = Tyz[iptr];
+    }
   }
-  if (out_strain) {
-    const float sxx = Txx[iptr];
-    const float syy = Tyy[iptr];
-    const float szz = Tzz[iptr];
-    const float lam = lam3d[iptr];
-    const float mu = mu3d[iptr];
-    const float E1 = (lam + mu) / (mu * (3.0f * lam + 2.0f * mu));
-    const float E2 = -lam / (2.0f * mu * (3.0f * lam + 2.0f * mu));
-    const float E3 = 1.0f / mu;
-    const float E0 = E2 * (sxx + syy + szz);
-    const float diff = E2 - E1;
-    out_buf[base + static_cast<size_t>(c++) * fe] = E0 - diff * sxx;
-    out_buf[base + static_cast<size_t>(c++) * fe] = E0 - diff * syy;
-    out_buf[base + static_cast<size_t>(c++) * fe] = E0 - diff * szz;
-    out_buf[base + static_cast<size_t>(c++) * fe] = 0.5f * E3 * Txy[iptr];
-    out_buf[base + static_cast<size_t>(c++) * fe] = 0.5f * E3 * Txz[iptr];
-    out_buf[base + static_cast<size_t>(c++) * fe] = 0.5f * E3 * Tyz[iptr];
+  if (out_strain && mv.kind != 1) {
+    float Exx, Eyy, Ezz, Exy, Exz, Eyz;
+    stress_to_strain(mv, iptr, Txx[iptr], Tyy[iptr], Tzz[iptr],
+                     Txy[iptr], Txz[iptr], Tyz[iptr],
+                     Exx, Eyy, Ezz, Exy, Exz, Eyz);
+    out_buf[base + static_cast<size_t>(c++) * fe] = Exx;
+    out_buf[base + static_cast<size_t>(c++) * fe] = Eyy;
+    out_buf[base + static_cast<size_t>(c++) * fe] = Ezz;
+    out_buf[base + static_cast<size_t>(c++) * fe] = Exy;
+    out_buf[base + static_cast<size_t>(c++) * fe] = Exz;
+    out_buf[base + static_cast<size_t>(c++) * fe] = Eyz;
   }
 }
 
@@ -341,6 +435,11 @@ __global__ void __launch_bounds__(256) all_finite_kernel(
 
 struct Simulation::Impl {
   int ncmp = NCMP;
+  int nbase = NCMP;
+  int visco_kind_ = 0;
+  int nmaxwell_ = 0;
+  float qs_freq_ = 0.0f;
+  MediumView mv_;
   int nt_total = 0;
   float dt = 0.0f;
   float t0 = 0.0f;
@@ -486,6 +585,8 @@ struct Simulation::Impl {
     gd.siz_icmp = gd.siz_iz * static_cast<size_t>(gd.nz);
 
     const int medium_kind_in = next_i();
+    const int visco_kind_in = next_i();
+    const int nmaxwell_in = next_i();
     nt_total = next_i();
     chunk_steps = next_i();
     src_total_number = next_i();
@@ -501,20 +602,58 @@ struct Simulation::Impl {
     ablexp_enable_ = next_i();
     dt = next_f();
     t0 = next_f();
+    qs_freq_ = next_f();
 
-    if (medium_kind_in != CONST_MEDIUM_ELASTIC_ISO) {
+    if (medium_kind_in < 1 || medium_kind_in > 5) {
       throw std::runtime_error(
-          "cgfd3d CUDA solver: medium kind " +
-          std::to_string(medium_kind_in) +
-          " kernels are placeholders for step 6; only elastic_iso (2) is "
-          "implemented in step 5");
+          "cgfd3d CUDA solver: unsupported medium kind " +
+          std::to_string(medium_kind_in));
+    }
+    if (medium_kind_in == 5) {
+      if (visco_kind_in == 1) {
+        if (nmaxwell_in != 0) {
+          throw std::runtime_error(
+              "Graves viscoelastic medium must use nmaxwell = 0");
+        }
+      } else if (visco_kind_in == 2) {
+        if (nmaxwell_in < 1 || nmaxwell_in > kMaxMaxwell) {
+          throw std::runtime_error(
+              "GMB number_of_maxwell must be in [1, 10]");
+        }
+      } else {
+        throw std::runtime_error(
+            "cgfd3d CUDA solver: unsupported viscoelastic kind " +
+            std::to_string(visco_kind_in));
+      }
+    } else if (visco_kind_in != 0) {
+      throw std::runtime_error(
+          "viscoelastic configuration supplied for non-viscoelastic medium");
     }
     if (chunk_steps < 1) {
       throw std::runtime_error("chunk_steps must be >= 1");
     }
     medium_kind_ = medium_kind_in;
-    is_acoustic = false;
-    cmp_names.assign(kCmpNames, kCmpNames + NCMP);
+    visco_kind_ = (medium_kind_in == 5) ? visco_kind_in : 0;
+    nmaxwell_ = (medium_kind_in == 5 && visco_kind_ == 2)
+                    ? nmaxwell_in : 0;
+    is_acoustic = (medium_kind_in == 1);
+    nbase = is_acoustic ? 4 : NCMP;
+    ncmp = solver_ncmp_for(medium_kind_, nmaxwell_);
+    if (is_acoustic) {
+      cmp_names = {"Vx", "Vy", "Vz", "P"};
+    } else {
+      cmp_names.assign(kCmpNames, kCmpNames + NCMP);
+      if (visco_kind_ == 2) {
+        for (int m = 0; m < nmaxwell_; ++m) {
+          cmp_names.push_back("Jxx" + std::to_string(m));
+          cmp_names.push_back("Jyy" + std::to_string(m));
+          cmp_names.push_back("Jzz" + std::to_string(m));
+          cmp_names.push_back("Jxy" + std::to_string(m));
+          cmp_names.push_back("Jxz" + std::to_string(m));
+          cmp_names.push_back("Jyz" + std::to_string(m));
+        }
+      }
+    }
     local_ni = gd.ni;
     local_nj = gd.nj;
     local_nk = gd.nk;
@@ -690,14 +829,14 @@ struct Simulation::Impl {
         one.indx1d[7] = base + 1 + sy + sz;
         const float* md_lambda = ptr<float>(kBufMdLambda);
         const float* md_mu = ptr<float>(kBufMdMu);
-        if (md_lambda == nullptr || md_mu == nullptr) {
-          throw std::runtime_error(
-              "missing device elastic medium component for receiver setup");
+        one.lam0 = 0.0f;
+        one.mu0 = 0.0f;
+        if (md_lambda != nullptr && md_mu != nullptr) {
+          CUDACHECK(cudaMemcpy(&one.lam0, md_lambda + one.indx1d[0],
+                               sizeof(float), cudaMemcpyDeviceToHost));
+          CUDACHECK(cudaMemcpy(&one.mu0, md_mu + one.indx1d[0],
+                               sizeof(float), cudaMemcpyDeviceToHost));
         }
-        CUDACHECK(cudaMemcpy(&one.lam0, md_lambda + one.indx1d[0],
-                             sizeof(float), cudaMemcpyDeviceToHost));
-        CUDACHECK(cudaMemcpy(&one.mu0, md_mu + one.indx1d[0],
-                             sizeof(float), cudaMemcpyDeviceToHost));
         owned_receiver_indices.push_back(static_cast<int>(gi_st));
       }
       receivers.push_back(std::move(one));
@@ -943,7 +1082,7 @@ struct Simulation::Impl {
         snap.out_vel = save_velocity;
         snap.out_stress = save_stress;
         snap.out_strain = save_strain;
-        snap.is_acoustic = 0;
+        snap.is_acoustic = is_acoustic ? 1 : 0;
         snap.i1_to_glob = i_in_nc;
         snap.j1_to_glob = j_in_nc;
         snap.k1_to_glob = k_in_nc;
@@ -964,8 +1103,8 @@ struct Simulation::Impl {
       SnapGpu& sg = snap_gpu[sn];
       int ncomp = 0;
       if (snap.out_vel == 1) ncomp += 3;
-      if (snap.out_stress == 1) ncomp += 6;
-      if (snap.out_strain == 1) ncomp += 6;
+      if (snap.out_stress == 1) ncomp += is_acoustic ? 1 : 6;
+      if (snap.out_strain == 1 && !is_acoustic) ncomp += 6;
       sg.ncomp = ncomp;
       sg.max_frames = compute_snap_max_frames(snap, nt_total, chunk_steps);
       sg.frame_elems = 0;
@@ -992,9 +1131,81 @@ struct Simulation::Impl {
     // Raw parameter views into PyTorch-owned tensors.
     matVx2Vz_d = ptr<float>(kBufBoundaryMatVx2Vz);
     matVy2Vz_d = ptr<float>(kBufBoundaryMatVy2Vz);
-    if (ptrs_.size() < static_cast<size_t>(kBufSnapshotBase) + nsnap) {
-      throw std::runtime_error("device buffer address table is too short");
+    size_t extra_count = 0;
+    if (medium_kind_ == 4) {
+      extra_count = 14;
+    } else if (medium_kind_ == 5 && visco_kind_ == 2) {
+      extra_count = 3 + 2 * static_cast<size_t>(nmaxwell_);
+    } else if (medium_kind_ == 5 && visco_kind_ == 1) {
+      extra_count = 1;
     }
+    const size_t expected_ptrs = static_cast<size_t>(kBufSnapshotBase)
+                               + nsnap + extra_count;
+    if (ptrs_.size() != expected_ptrs) {
+      throw std::runtime_error(
+          "device buffer address table size mismatch: got " +
+          std::to_string(ptrs_.size()) + ", expected " +
+          std::to_string(expected_ptrs));
+    }
+    mv_ = MediumView{};
+    mv_.kind = medium_kind_;
+    mv_.visco_kind = visco_kind_;
+    mv_.ncmp = ncmp;
+    mv_.nbase = nbase;
+    mv_.nmaxwell = nmaxwell_;
+    mv_.jac = ptr<float>(kBufMetricJac);
+    mv_.slw = ptr<float>(kBufMdRho);
+    mv_.kappa = ptr<float>(kBufMdKappa);
+    mv_.lambda = ptr<float>(kBufMdLambda);
+    mv_.mu = ptr<float>(kBufMdMu);
+    mv_.c11 = ptr<float>(kBufMdC11);
+    mv_.c13 = ptr<float>(kBufMdC13);
+    mv_.c15 = ptr<float>(kBufMdC15);
+    mv_.c33 = ptr<float>(kBufMdC33);
+    mv_.c35 = ptr<float>(kBufMdC35);
+    mv_.c55 = ptr<float>(kBufMdC55);
+    mv_.c66 = ptr<float>(kBufMdC66);
+    size_t ep = static_cast<size_t>(kBufSnapshotBase) + nsnap;
+    auto next_extra = [&]() -> float* {
+      if (ep >= ptrs_.size()) {
+        throw std::runtime_error("truncated extra medium pointer table");
+      }
+      return reinterpret_cast<float*>(ptrs_[ep++]);
+    };
+    if (medium_kind_ == 4) {
+      mv_.c12 = next_extra();
+      mv_.c14 = next_extra();
+      mv_.c16 = next_extra();
+      mv_.c22 = next_extra();
+      mv_.c23 = next_extra();
+      mv_.c24 = next_extra();
+      mv_.c25 = next_extra();
+      mv_.c26 = next_extra();
+      mv_.c34 = next_extra();
+      mv_.c36 = next_extra();
+      mv_.c44 = next_extra();
+      mv_.c45 = next_extra();
+      mv_.c46 = next_extra();
+      mv_.c56 = next_extra();
+    } else if (medium_kind_ == 5 && visco_kind_ == 2) {
+      mv_.Qp = next_extra();
+      mv_.Qs = next_extra();
+      mv_.wl = next_extra();
+      for (int m = 0; m < nmaxwell_; ++m) {
+        mv_.Ylam[m] = next_extra();
+        mv_.Ymu[m] = next_extra();
+      }
+    } else if (medium_kind_ == 5 && visco_kind_ == 1) {
+      mv_.Qs = next_extra();
+    }
+    if (ep != ptrs_.size()) {
+      throw std::runtime_error("extra medium pointer table size mismatch");
+    }
+    mv_.qs_freq = qs_freq_;
+    mv_.dt = dt;
+    mv_.matVx2Vz = matVx2Vz_d;
+    mv_.matVy2Vz = matVy2Vz_d;
+    mv_.matD = ptr<float>(kBufBoundaryMatD);
     float* wave = ptr<float>(kBufWave);
     if (wave == nullptr) {
       throw std::runtime_error("missing wavefield device buffer");
@@ -1166,7 +1377,7 @@ struct Simulation::Impl {
         dim3 block(256);
         dim3 grid(static_cast<unsigned>((frame_elems + 255) / 256));
         snapshot_frame_kernel<<<grid, block>>>(
-            w_end_d, ptr<float>(kBufMdLambda), ptr<float>(kBufMdMu), sg.buf,
+            w_end_d, mv_, sg.buf,
             sg.frames_used, frame_elems, lb.lni, lb.lnj, lb.lnk,
             lb.i1, lb.j1, lb.k1, lb.di, lb.dj, lb.dk,
             gd_copy.siz_iy, gd_copy.siz_iz, gd_copy.siz_icmp,
@@ -1285,13 +1496,15 @@ struct Simulation::Impl {
         }
         if (snap.out_stress == 1) {
           sc.Txx.resize(frame_total);
-          sc.Tyy.resize(frame_total);
-          sc.Tzz.resize(frame_total);
-          sc.Txy.resize(frame_total);
-          sc.Txz.resize(frame_total);
-          sc.Tyz.resize(frame_total);
+          if (!snap.is_acoustic) {
+            sc.Tyy.resize(frame_total);
+            sc.Tzz.resize(frame_total);
+            sc.Txy.resize(frame_total);
+            sc.Txz.resize(frame_total);
+            sc.Tyz.resize(frame_total);
+          }
         }
-        if (snap.out_strain == 1) {
+        if (snap.out_strain == 1 && !snap.is_acoustic) {
           sc.Exx.resize(frame_total);
           sc.Eyy.resize(frame_total);
           sc.Ezz.resize(frame_total);
@@ -1318,23 +1531,25 @@ struct Simulation::Impl {
             std::memcpy(sc.Txx.data() + f * fe,
                         frame + static_cast<size_t>(c++) * fe,
                         fe * sizeof(float));
-            std::memcpy(sc.Tyy.data() + f * fe,
-                        frame + static_cast<size_t>(c++) * fe,
-                        fe * sizeof(float));
-            std::memcpy(sc.Tzz.data() + f * fe,
-                        frame + static_cast<size_t>(c++) * fe,
-                        fe * sizeof(float));
-            std::memcpy(sc.Txy.data() + f * fe,
-                        frame + static_cast<size_t>(c++) * fe,
-                        fe * sizeof(float));
-            std::memcpy(sc.Txz.data() + f * fe,
-                        frame + static_cast<size_t>(c++) * fe,
-                        fe * sizeof(float));
-            std::memcpy(sc.Tyz.data() + f * fe,
-                        frame + static_cast<size_t>(c++) * fe,
-                        fe * sizeof(float));
+            if (!snap.is_acoustic) {
+              std::memcpy(sc.Tyy.data() + f * fe,
+                          frame + static_cast<size_t>(c++) * fe,
+                          fe * sizeof(float));
+              std::memcpy(sc.Tzz.data() + f * fe,
+                          frame + static_cast<size_t>(c++) * fe,
+                          fe * sizeof(float));
+              std::memcpy(sc.Txy.data() + f * fe,
+                          frame + static_cast<size_t>(c++) * fe,
+                          fe * sizeof(float));
+              std::memcpy(sc.Txz.data() + f * fe,
+                          frame + static_cast<size_t>(c++) * fe,
+                          fe * sizeof(float));
+              std::memcpy(sc.Tyz.data() + f * fe,
+                          frame + static_cast<size_t>(c++) * fe,
+                          fe * sizeof(float));
+            }
           }
-          if (snap.out_strain == 1) {
+          if (snap.out_strain == 1 && !snap.is_acoustic) {
             std::memcpy(sc.Exx.data() + f * fe,
                         frame + static_cast<size_t>(c++) * fe,
                         fe * sizeof(float));
@@ -1398,63 +1613,118 @@ struct Simulation::Impl {
     comb.source_combine_count = source_combine_count;
 
     const int top_free = top_free_;
-    const int vel_fs_min = top_free ? (gd_copy.nk2 - fdz_last)
-                                    : gd_copy.nk2 + 1;
+    const int fdz_last_arg = fdz_last;
     const int stress_fs_min = top_free
         ? (gd_copy.nk2 - (fd.num_of_ops - 2)) : gd_copy.nk2 + 1;
+    const float* xi_x = ptr<float>(kBufMetricXiX);
+    const float* xi_y = ptr<float>(kBufMetricXiY);
+    const float* xi_z = ptr<float>(kBufMetricXiZ);
+    const float* eta_x = ptr<float>(kBufMetricEtaX);
+    const float* eta_y = ptr<float>(kBufMetricEtaY);
+    const float* eta_z = ptr<float>(kBufMetricEtaZ);
+    const float* zeta_x = ptr<float>(kBufMetricZetaX);
+    const float* zeta_y = ptr<float>(kBufMetricZetaY);
+    const float* zeta_z = ptr<float>(kBufMetricZetaZ);
+    const size_t siz_icmp = gd_copy.siz_icmp;
+    const size_t siz_iy = gd_copy.siz_iy;
+    const size_t siz_iz = gd_copy.siz_iz;
 
-    sv_curv_col_el_iso_rhs_inner(
-        w_cur_d, w_rhs_d, gd_copy.siz_icmp, gd_copy.siz_iy, gd_copy.siz_iz,
-        gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
-        gd_copy.ni, gd_copy.nj, gd_copy.nk,
-        ptr<float>(kBufMetricXiX), ptr<float>(kBufMetricXiY),
-        ptr<float>(kBufMetricXiZ),
-        ptr<float>(kBufMetricEtaX), ptr<float>(kBufMetricEtaY),
-        ptr<float>(kBufMetricEtaZ),
-        ptr<float>(kBufMetricZetaX), ptr<float>(kBufMetricZetaY),
-        ptr<float>(kBufMetricZetaZ),
-        ptr<float>(kBufMdLambda), ptr<float>(kBufMdMu),
-        ptr<float>(kBufMdRho),
-        dir_x, dir_y, dir_z, comb, top_free, vel_fs_min, stress_fs_min);
-
-    sv_curv_col_boundary_free(
-        w_cur_d, w_rhs_d, gd_copy.siz_icmp, gd_copy.siz_iy, gd_copy.siz_iz,
-        gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
-        gd_copy.ni, gd_copy.nj, gd_copy.nk, gd_copy.nk2,
-        ptr<float>(kBufMetricXiX), ptr<float>(kBufMetricXiY),
-        ptr<float>(kBufMetricXiZ),
-        ptr<float>(kBufMetricEtaX), ptr<float>(kBufMetricEtaY),
-        ptr<float>(kBufMetricEtaZ),
-        ptr<float>(kBufMetricZetaX), ptr<float>(kBufMetricZetaY),
-        ptr<float>(kBufMetricZetaZ),
-        ptr<float>(kBufMetricJac),
-        ptr<float>(kBufMdLambda), ptr<float>(kBufMdMu),
-        ptr<float>(kBufMdRho),
-        dir_x, dir_y, dir_z, comb, top_free, fdz_last,
-        top_free ? matVx2Vz_d : nullptr,
-        top_free ? matVy2Vz_d : nullptr);
+    if (is_acoustic) {
+      if (top_free) {
+        sv_curv_col_ac_iso_timg_pre(
+            w_cur_d, gd_copy.ni, gd_copy.nj,
+            gd_copy.ni1, gd_copy.nj1, gd_copy.nk2, gd_copy.nz,
+            siz_iy, siz_iz);
+      }
+      sv_curv_col_ac_iso_rhs_inner(
+          w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
+          gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
+          gd_copy.ni, gd_copy.nj, gd_copy.nk,
+          xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+          zeta_x, zeta_y, zeta_z,
+          mv_.kappa, mv_.slw,
+          dir_x, dir_y, dir_z, comb, top_free,
+          gd_copy.nk2 + 1, stress_fs_min);
+      if (top_free) {
+        sv_curv_col_ac_iso_rhs_vlow(
+            w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
+            gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
+            gd_copy.ni, gd_copy.nj, gd_copy.nk2,
+            xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+            zeta_x, zeta_y, zeta_z, mv_.kappa,
+            dir_x, dir_y, dir_z, comb);
+      }
+    } else {
+      const int vel_fs_min = top_free ? (gd_copy.nk2 - fdz_last_arg)
+                                      : gd_copy.nk2 + 1;
+      if (medium_kind_ == CONST_MEDIUM_ELASTIC_VTI) {
+        sv_curv_col_el_vti_rhs_inner(
+            w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
+            gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
+            gd_copy.ni, gd_copy.nj, gd_copy.nk,
+            xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+            zeta_x, zeta_y, zeta_z,
+            mv_.c11, mv_.c13, mv_.c33, mv_.c55, mv_.c66, mv_.slw,
+            dir_x, dir_y, dir_z, comb, top_free,
+            vel_fs_min, stress_fs_min);
+      } else if (medium_kind_ == CONST_MEDIUM_ELASTIC_ANISO) {
+        sv_curv_col_el_aniso_rhs_inner(
+            w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
+            gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
+            gd_copy.ni, gd_copy.nj, gd_copy.nk,
+            xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+            zeta_x, zeta_y, zeta_z,
+            mv_.c11, mv_.c12, mv_.c13, mv_.c14, mv_.c15, mv_.c16,
+            mv_.c22, mv_.c23, mv_.c24, mv_.c25, mv_.c26,
+            mv_.c33, mv_.c34, mv_.c35, mv_.c36,
+            mv_.c44, mv_.c45, mv_.c46,
+            mv_.c55, mv_.c56, mv_.c66, mv_.slw,
+            dir_x, dir_y, dir_z, comb, top_free,
+            vel_fs_min, stress_fs_min);
+      } else {
+        sv_curv_col_el_iso_rhs_inner(
+            w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
+            gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
+            gd_copy.ni, gd_copy.nj, gd_copy.nk,
+            xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+            zeta_x, zeta_y, zeta_z,
+            mv_.lambda, mv_.mu, mv_.slw,
+            dir_x, dir_y, dir_z, comb, top_free,
+            vel_fs_min, stress_fs_min);
+      }
+      if (top_free) {
+        sv_curv_col_boundary_free_elastic(
+            w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
+            gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
+            gd_copy.ni, gd_copy.nj, gd_copy.nk, gd_copy.nk2,
+            xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+            zeta_x, zeta_y, zeta_z, mv_,
+            dir_x, dir_y, dir_z, comb, top_free, fdz_last_arg);
+      }
+    }
 
     sv_curv_col_boundary_pml(
-        w_cur_d, w_rhs_d, gd_copy.siz_icmp, gd_copy.siz_iy, gd_copy.siz_iz,
-        ptr<float>(kBufMetricXiX), ptr<float>(kBufMetricXiY),
-        ptr<float>(kBufMetricXiZ),
-        ptr<float>(kBufMetricEtaX), ptr<float>(kBufMetricEtaY),
-        ptr<float>(kBufMetricEtaZ),
-        ptr<float>(kBufMetricZetaX), ptr<float>(kBufMetricZetaY),
-        ptr<float>(kBufMetricZetaZ),
-        ptr<float>(kBufMdLambda), ptr<float>(kBufMdMu),
-        ptr<float>(kBufMdRho),
+        w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
+        xi_x, xi_y, xi_z, eta_x, eta_y, eta_z,
+        zeta_x, zeta_y, zeta_z, mv_, nbase,
         dir_x, dir_y, dir_z, comb,
         w_pre_aux_d, w_tmp_aux_d, w_end_aux_d,
-        pml, top_free ? matVx2Vz_d : nullptr,
-        top_free ? matVy2Vz_d : nullptr,
-        top_free, gd_copy.nk2);
+        pml, top_free, gd_copy.nk2);
+
+    if (medium_kind_ == CONST_MEDIUM_VISCOELASTIC_ISO && visco_kind_ == 2) {
+      sv_curv_col_vis_iso_atten(
+          w_cur_d, w_rhs_d, siz_icmp, siz_iy, siz_iz,
+          gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
+          gd_copy.ni, gd_copy.nj, gd_copy.nk,
+          mv_, comb);
+    }
 
     sv_curv_col_boundary_source(
-        w_rhs_d, gd_copy.siz_icmp,
+        w_rhs_d, siz_icmp,
         ptr<float>(kBufMetricJac), ptr<float>(kBufMdRho),
         src_total_number, src_max_nt, src_max_stage, src_max_ext,
         it, istage, src_force_actived, src_moment_actived,
+        is_acoustic ? 1 : 0,
         ptr<int>(kBufSrcItBegin), ptr<int>(kBufSrcItEnd),
         ptr<int>(kBufSrcExtNum), ptr<int>(kBufSrcExtIndx),
         ptr<float>(kBufSrcExtCoef),
@@ -1468,8 +1738,23 @@ struct Simulation::Impl {
     if (comb.stage_kind >= 0 && source_combine_count > 0 &&
         comb.source_combine_index != nullptr) {
       sv_curv_col_boundary_source_combine(
-          w_rhs_d, gd_copy.siz_icmp, source_combine_count,
+          w_rhs_d, siz_icmp, nbase, source_combine_count,
           comb.source_combine_index, comb);
+    }
+
+    if (medium_kind_ == CONST_MEDIUM_VISCOELASTIC_ISO &&
+        visco_kind_ == 2 && top_free && comb.stage_kind == 2) {
+      sv_curv_col_vis_iso_free_rotate(
+          w_end_d, siz_icmp, siz_iy, siz_iz,
+          gd_copy.ni1, gd_copy.nj1, gd_copy.nk2,
+          gd_copy.ni, gd_copy.nj, mv_);
+    }
+    if (medium_kind_ == CONST_MEDIUM_VISCOELASTIC_ISO &&
+        visco_kind_ == 1 && comb.stage_kind == 2) {
+      sv_curv_col_vis_iso_graves_atten(
+          w_end_d, siz_icmp, siz_iy, siz_iz,
+          gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
+          gd_copy.ni, gd_copy.nj, gd_copy.nk, mv_);
     }
   }
 
@@ -1480,7 +1765,7 @@ struct Simulation::Impl {
         gd_copy.ni1, gd_copy.nj1, gd_copy.nk1,
         gd_copy.ni, gd_copy.nj, gd_copy.nk,
         ptr<float>(kBufAblexpEx), ptr<float>(kBufAblexpEy),
-        ptr<float>(kBufAblexpEz), ablexp_enable_);
+        ptr<float>(kBufAblexpEz), nbase, ablexp_enable_);
   }
 };
 
@@ -1535,7 +1820,7 @@ std::vector<float> Simulation::pgvad() const {
 int Simulation::steps() const { return impl_->nt_total; }
 int Simulation::ncmp() const { return impl_->ncmp; }
 int Simulation::medium_type() const { return impl_->medium_kind_; }
-int Simulation::visco_type() const { return 0; }
+int Simulation::visco_type() const { return impl_->visco_kind_; }
 bool Simulation::is_acoustic() const { return impl_->is_acoustic; }
 const std::vector<std::string>& Simulation::cmp_names() const {
   return impl_->cmp_names;

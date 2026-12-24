@@ -164,10 +164,18 @@ class TestSolverInterface(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "ABI version mismatch"):
             _cuda.Simulation(inputs, md, params, bufs, ABI_VERSION + 1)
 
-    def test_placeholder_medium_errors_clearly(self):
+    def test_acoustic_interface_metadata(self):
         inputs, md, params, bufs = self._make_setup(kind=1)
-        with self.assertRaisesRegex(RuntimeError, "placeholders for step 6"):
-            _cuda.Simulation(inputs, md, params, bufs, ABI_VERSION)
+        sim = _cuda.Simulation(inputs, md, params, bufs, ABI_VERSION)
+        meta = sim.metadata()
+        validate_metadata(meta)
+        self.assertEqual(meta["ncmp"], 4)
+        self.assertTrue(meta["is_acoustic"])
+        self.assertEqual(meta["medium_type"], 1)
+        self.assertEqual(meta["visco_type"], 0)
+        self.assertEqual(meta["cmp_names"], ["Vx", "Vy", "Vz", "P"])
+        self.assertEqual(meta["receivers"][0]["lam0"], 0.0)
+        self.assertEqual(meta["snapshots"][0]["is_acoustic"], 1)
 
 
 @unittest.skipUnless(CUDA, "CUDA required")

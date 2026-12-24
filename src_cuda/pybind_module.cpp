@@ -158,14 +158,18 @@ py::dict simulation_chunk_to_dict(const Simulation& sim,
       put_tensor("Vz", sc.Vz);
     }
     if (info.out_stress == 1) {
-      put_tensor("Txx", sc.Txx);
-      put_tensor("Tyy", sc.Tyy);
-      put_tensor("Tzz", sc.Tzz);
-      put_tensor("Txy", sc.Txy);
-      put_tensor("Txz", sc.Txz);
-      put_tensor("Tyz", sc.Tyz);
+      if (info.is_acoustic) {
+        put_tensor("Tii", sc.Txx);
+      } else {
+        put_tensor("Txx", sc.Txx);
+        put_tensor("Tyy", sc.Tyy);
+        put_tensor("Tzz", sc.Tzz);
+        put_tensor("Txy", sc.Txy);
+        put_tensor("Txz", sc.Txz);
+        put_tensor("Tyz", sc.Tyz);
+      }
     }
-    if (info.out_strain == 1) {
+    if (info.out_strain == 1 && !info.is_acoustic) {
       put_tensor("Exx", sc.Exx);
       put_tensor("Eyy", sc.Eyy);
       put_tensor("Ezz", sc.Ezz);
