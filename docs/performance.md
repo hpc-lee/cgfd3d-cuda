@@ -61,7 +61,7 @@ python3 benchmark/mpi_consistency.py --gpu-list 0,1,2,3
 ```
 
 All `b01`-`b06` variants (loc/har/ari and acoustic/VTI/aniso/GMB/Graves)
-pass with `max_rel` between `2.59e-7` and `5.77e-7`, below the `5e-5` target
+pass with `max_rel` between `2.59e-7` and `7.27e-7`, below the `5e-5` target
 and `1e-4` limit.  Detailed component errors are in
 `benchmark/output/reports/`.  The b04 reference is a linear superposition of
 force-only and moment-only reference runs because the `cmp_fi_mij == 3`

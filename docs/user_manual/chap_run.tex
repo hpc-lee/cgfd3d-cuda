@@ -287,7 +287,7 @@ b01 & Cartesian CFSPML, \texttt{elastic\_iso} code, analytic moment & 90 & $3.97
 b02 & Cartesian ABLEXP, \texttt{elastic\_iso} code, analytic moment & 90 & $5.77\times10^{-7}$ & pass \\
 b03 & Imported curvilinear grid, CFSPML & 90 & $4.01\times10^{-7}$ & pass \\
 b04 & Force + moment, discrete STF & 90 & $4.27\times10^{-7}$ & pass \\
-b05 loc / har / ari & Layered basin, equivalent methods & 90 & $3.74\times10^{-7}$ & pass \\
+b05 loc / har / ari & Layered basin, equivalent methods & 90 & $3.20/7.27/3.59\times10^{-7}$ & pass \\
 b06 acoustic & Imported acoustic & 28 & $2.59\times10^{-7}$ & pass \\
 b06 vti & Imported VTI & 63 & $3.29\times10^{-7}$ & pass \\
 b06 aniso & Imported rotated anisotropic & 63 & $4.99\times10^{-7}$ & pass \\
@@ -300,7 +300,7 @@ b06 graves & Imported Graves-Q viscoelastic & 63 & $2.70\times10^{-7}$ & pass \\
 \end{table}
 
 All b01--b06 variants pass with \texttt{max\_rel} between
-$2.59\times10^{-7}$ and $5.77\times10^{-7}$.  The acoustic
+$2.59\times10^{-7}$ and $7.27\times10^{-7}$.  The acoustic
 \texttt{max\_trace\_rel} of $2.4\times10^{-4}$ comes from a station
 $V_y$ trace whose peak amplitude is $\sim2.7\times10^{-11}$ (near-zero by
 symmetry); its absolute error is $6.4\times10^{-15}$, and the error

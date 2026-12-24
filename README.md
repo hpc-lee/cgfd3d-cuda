@@ -469,8 +469,8 @@ identical (3528 vs 3544 MiB including the ~7 MiB idle baseline).  See
 Small benchmark cases `b01`-`b06` (Cartesian CFSPML, ABLEXP, imported
 curvilinear grid, force+moment discrete STF, layer `loc`/`har`/`ari`, and
 import acoustic/VTI/anisotropic/GMB/Graves) all pass against the saved
-reference outputs with `max_rel` between `2.59e-7` and `5.77e-7`, below the `5e-5`
-target and `1e-4` limit.  Four-rank `[2,2,1]` b01 output is bitwise equal
+reference outputs with `max_rel` between `2.59e-7` and `7.27e-7`, below the
+`5e-5` target and `1e-4` limit.  Four-rank `[2,2,1]` b01 output is bitwise equal
 (`max_abs = 0`) to the serial run for snapshot, station, receiver-line, and
 PGVAD files.  Run the benchmark suite with:
 

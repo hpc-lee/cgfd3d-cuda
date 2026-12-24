@@ -124,7 +124,7 @@ target is `5e-5` and the hard limit is `1e-4`.
 | b02 | 90 | 5.77e-07 | 1.59e-06 | pass |
 | b03 | 90 | 4.01e-07 | 1.23e-06 | pass |
 | b04 | 90 | 4.27e-07 | 1.89e-05 | pass |
-| b05 loc | 90 | 3.21e-07 | 1.02e-06 | pass |
+| b05 loc | 90 | 3.20e-07 | 1.02e-06 | pass |
 | b05 har | 90 | 7.27e-07 | 2.58e-06 | pass |
 | b05 ari | 90 | 3.59e-07 | 5.03e-07 | pass |
 | b06 acoustic | 28 | 2.59e-07 | 2.39e-04 | pass |
