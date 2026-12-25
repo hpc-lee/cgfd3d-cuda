@@ -6,7 +6,6 @@ from typing import Any, Dict, Sequence, Tuple
 
 import torch
 
-_LOWMEM_CHUNK_ELEMS = 1 << 22
 _LOWMEM_ABLEXP_ROWS = 32
 
 
@@ -93,30 +92,8 @@ class WaveLevels:
             ablexp_enabled=ablexp_enabled,
         )
 
-    def _lowmem_component_chunks(self):
-        comp_size = self.nz * self.ny * self.nx
-        for c in range(self.ncmp):
-            base = c * comp_size
-            for off in range(0, comp_size, _LOWMEM_CHUNK_ELEMS):
-                yield slice(
-                    base + off,
-                    base + min(off + _LOWMEM_CHUNK_ELEMS, comp_size),
-                )
-
     def rk_combine_tmp(self, coef_a: float) -> None:
-        if not self._lowmem:
-            torch.add(self.pre, self.rhs, alpha=float(coef_a), out=self.tmp)
-        else:
-            a = float(coef_a)
-            pre = self.pre.reshape(-1)
-            rhs = self.rhs.reshape(-1)
-            tmp = self.tmp.reshape(-1)
-            for sl in self._lowmem_component_chunks():
-                p32 = pre[sl].to(torch.float32)
-                r32 = rhs[sl].to(torch.float32)
-                tmp[sl].copy_(
-                    torch.add(p32, r32, alpha=a).to(torch.float16)
-                )
+        torch.add(self.pre, self.rhs, alpha=float(coef_a), out=self.tmp)
         if self.aux is not None:
             torch.add(
                 self.aux_pre, self.aux_rhs, alpha=float(coef_a),

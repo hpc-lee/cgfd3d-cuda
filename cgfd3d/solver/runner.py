@@ -89,7 +89,7 @@ def run_rk_stage(sim, fd_tables, dt: float, it: int, istage: int,
         halo.begin()
     sim.onestage(it, istage, float(coef_a), float(coef_b), stage_kind)
     if stage_kind == STAGE_MIDDLE:
-        if hasattr(sim, "lowmem") and sim.lowmem():
+        if sim.lowmem():
             sim.lowmem_rk_combine_tmp(float(coef_a))
         else:
             levels.rk_combine_tmp(coef_a)
@@ -593,12 +593,9 @@ def _run_simulation(cfg: SimulationConfig, verbose: int,
             verbose=verbose,
         )
     md.rho_to_slow()
-    if lowmem_fp16:
-        device_buffers = allocate_device_buffers(
-            inputs, md, params, lowmem_fp16=True, wave_scales=wave_scales
-        )
-    else:
-        device_buffers = allocate_device_buffers(inputs, md, params)
+    device_buffers = allocate_device_buffers(
+        inputs, md, params, wave_scales=wave_scales
+    )
     _check_core_abi()
     sim = _core.Simulation(inputs, md, params, device_buffers, ABI_VERSION)
     meta = sim.metadata()

@@ -514,8 +514,10 @@ auxiliary layers are checked for `NaN`/`Inf` approximately every 1000 steps
 and at the final step; sampling and snapshot kernels read the active FP16
 layer and convert to FP32 into FP32 staging buffers.
 
-On the 12 `b01`-`b06` variants, the default FP32 path is byte-identical to
-the pre-FP16 build.  FP16 strong-trace relative L2 errors (traces above 10%
+Without `CGFD3D_LOWMEM=fp16`, the low-memory switch is inactive and the
+solver uses FP32 storage throughout; on the 12 `b01`-`b06` variants, the
+default path produces output files bitwise identical to the FP32 storage
+path.  FP16 strong-trace relative L2 errors (traces above 10%
 of the case/class peak) are at most 0.383% for velocity (b06), 0.230% for
 stress (b06), 0.227% for strain (b03), and 0.289% for GMB memory variables
 (b06); the limits are 1% for velocity and 3% for stress/strain.  All FP16

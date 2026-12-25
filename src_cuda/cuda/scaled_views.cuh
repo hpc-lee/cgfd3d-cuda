@@ -13,17 +13,28 @@ struct BaseWave {
   ScaledArray<UseFP16, CONST> Vx, Vy, Vz;
   ScaledArray<UseFP16, CONST> Txx, Tyy, Tzz, Txy, Txz, Tyz;
 
+  __device__ __forceinline__ static ScaledArray<UseFP16, CONST>
+  make_view(
+      const float* w, int comp, size_t siz_icmp, const float* scales) {
+    if constexpr (CONST) {
+      return wave_cview<UseFP16>(w, comp, siz_icmp, scales);
+    } else {
+      return wave_view<UseFP16>(
+          const_cast<float*>(w), comp, siz_icmp, scales);
+    }
+  }
+
   __device__ __forceinline__ BaseWave(
       const float* w, size_t siz_icmp, const float* scales)
-      : Vx(wave_array<UseFP16, CONST>(w, kCmpVx, siz_icmp, scales)),
-        Vy(wave_array<UseFP16, CONST>(w, kCmpVy, siz_icmp, scales)),
-        Vz(wave_array<UseFP16, CONST>(w, kCmpVz, siz_icmp, scales)),
-        Txx(wave_array<UseFP16, CONST>(w, kCmpTxx, siz_icmp, scales)),
-        Tyy(wave_array<UseFP16, CONST>(w, kCmpTyy, siz_icmp, scales)),
-        Tzz(wave_array<UseFP16, CONST>(w, kCmpTzz, siz_icmp, scales)),
-        Txy(wave_array<UseFP16, CONST>(w, kCmpTxy, siz_icmp, scales)),
-        Txz(wave_array<UseFP16, CONST>(w, kCmpTxz, siz_icmp, scales)),
-        Tyz(wave_array<UseFP16, CONST>(w, kCmpTyz, siz_icmp, scales)) {}
+      : Vx(make_view(w, kCmpVx, siz_icmp, scales)),
+        Vy(make_view(w, kCmpVy, siz_icmp, scales)),
+        Vz(make_view(w, kCmpVz, siz_icmp, scales)),
+        Txx(make_view(w, kCmpTxx, siz_icmp, scales)),
+        Tyy(make_view(w, kCmpTyy, siz_icmp, scales)),
+        Tzz(make_view(w, kCmpTzz, siz_icmp, scales)),
+        Txy(make_view(w, kCmpTxy, siz_icmp, scales)),
+        Txz(make_view(w, kCmpTxz, siz_icmp, scales)),
+        Tyz(make_view(w, kCmpTyz, siz_icmp, scales)) {}
 };
 
 template <bool UseFP16>

@@ -117,9 +117,9 @@ class TestLowmemRuntime(unittest.TestCase):
         inputs, md, params = self._fixture()
         md.rho_to_slow()
         wave_scales = [2.0 ** 2] * 3 + [2.0 ** 8] * 6
+        params["lowmem_fp16"] = True
         bufs = allocate_device_buffers(
-            inputs, md, params, lowmem_fp16=True,
-            wave_scales=wave_scales,
+            inputs, md, params, wave_scales=wave_scales,
         )
         siz = int(inputs.nx) * int(inputs.ny) * int(inputs.nz)
         self.assertEqual(tuple(bufs["wave"].shape), (4, 9, siz))

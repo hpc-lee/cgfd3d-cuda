@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any, Dict, Optional, Sequence
 
 import torch
@@ -114,18 +113,11 @@ def _max_snapshot_frames(it1: int, dit: int, steps: int,
 
 
 def allocate_device_buffers(inputs, md, params: Dict[str, Any],
-                            lowmem_fp16: Optional[bool] = None,
                             wave_scales: Optional[Sequence[float]] = None
                             ) -> Dict[str, torch.Tensor]:
     """Allocate all persistent GPU arrays as torch tensors."""
     device = _select_device(inputs)
-    if lowmem_fp16 is None:
-        if "lowmem_fp16" in params:
-            lowmem_fp16 = bool(params["lowmem_fp16"])
-        else:
-            lowmem_fp16 = (
-                os.environ.get("CGFD3D_LOWMEM", "").strip().lower() == "fp16"
-            )
+    lowmem_fp16 = bool(params.get("lowmem_fp16", False))
     nx = int(inputs.nx)
     ny = int(inputs.ny)
     nz = int(inputs.nz)

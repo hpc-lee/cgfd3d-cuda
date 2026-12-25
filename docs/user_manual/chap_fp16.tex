@@ -144,9 +144,11 @@ compared with writing FP16 after sampling.
 
 \section{Validation summary}
 
-The default FP32 path was verified against the pre-FP16 build on all
-\texttt{b01}--\texttt{b06} variants: all output files are byte-identical.
-The FP16 path was validated on the same 12 variants (Cartesian CFSPML,
+Without \texttt{CGFD3D\_LOWMEM=fp16}, the low-memory switch is inactive
+and the solver uses FP32 storage throughout; on all
+\texttt{b01}--\texttt{b06} variants, the default path produces output files
+bitwise identical to the FP32 storage path.  The FP16 path was validated on
+the same 12 variants (Cartesian CFSPML,
 ABLEXP, imported curvilinear grid, force+moment discrete STF, layer
 \texttt{loc}/\texttt{har}/\texttt{ari}, and import acoustic/VTI/anisotropic/
 GMB/Graves):

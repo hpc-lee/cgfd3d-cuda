@@ -74,9 +74,10 @@ receiver-line and PGVAD outputs (`b01_mpi_consistency.json`).
 
 ## FP16 low-memory validation
 
-The default FP32 path was compared with a build of the pre-FP16 commit on
-all 12 `b01`-`b06` variants; all output files are byte-identical.  The FP16
-path (`CGFD3D_LOWMEM=fp16`) was validated with
+Without `CGFD3D_LOWMEM=fp16`, the low-memory switch is inactive and the
+solver uses FP32 storage throughout; on all 12 `b01`-`b06` variants, the
+default path produces output files bitwise identical to the FP32 storage
+path.  The FP16 path (`CGFD3D_LOWMEM=fp16`) was validated with
 `benchmark/fp16_validate.py` on the same variants: strong-trace relative L2
 errors (traces whose peak exceeds 10% of the case/class peak) are at most
 0.383% for velocity (b06), 0.230% for stress (b06), 0.227% for strain
