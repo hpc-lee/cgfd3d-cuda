@@ -1,0 +1,221 @@
+\chapter{FP16 Low-Memory Storage}\label{chapter-fp16}
+
+The solver includes an optional FP16 low-memory storage path controlled by
+the \texttt{CGFD3D\_LOWMEM} environment variable.  The default FP32 path is
+unaffected and produces bitwise-identical output to a build without the
+low-memory path.
+
+\section{Enabling the mode}
+
+\begin{lstlisting}[language=bash,
+caption={Enable FP16 low-memory storage},
+label={lst_fp16_run}]
+CGFD3D_LOWMEM=fp16 python3 -m cgfd3d config.json
+\end{lstlisting}
+
+The mode can be combined with MPI:
+
+\begin{lstlisting}[language=bash,
+caption={FP16 low-memory storage with MPI},
+label={lst_fp16_mpi}]
+CGFD3D_LOWMEM=fp16 CUDA_VISIBLE_DEVICES=0,1,2,3 \
+  mpirun -np 4 python3 -m cgfd3d config.json
+\end{lstlisting}
+
+Any value other than the case-insensitive string \texttt{fp16} (in
+particular unset or empty) selects the default FP32 path.
+
+\section{What is stored in FP16}
+
+In low-memory mode:
+\begin{itemize}
+  \item the four wavefield state layers are stored as scaled FP16, one
+        power-of-two scale per active component: 9 components for elastic
+        media, 4 components ($V_x,V_y,V_z,P$) for acoustic media, and
+        $9+6N$ components for GMB viscoelastic media (the additional
+        $6N$ memory variables use a strain scale);
+  \item the ten metric arrays (\texttt{jac}, \texttt{xi\_x}, \texttt{xi\_y},
+        \texttt{xi\_z}, \texttt{eta\_x}, \texttt{eta\_y}, \texttt{eta\_z},
+        \texttt{zeta\_x}, \texttt{zeta\_y}, \texttt{zeta\_z}) are stored as
+        scaled FP16;
+  \item the active medium arrays (\texttt{rho} after conversion to slowness,
+        \texttt{kappa}, \texttt{lambda}, \texttt{mu}, the stiffness
+        components \texttt{c11..c66}, and \texttt{Qp}/\texttt{Qs}) are stored
+        as scaled FP16.
+\end{itemize}
+
+PML auxiliary state, viscoelastic relaxation weights and frequencies
+(\texttt{Ylam*}, \texttt{Ymu*}, \texttt{wl}), source arrays and
+coefficients, boundary coefficients and matrices, finite-difference and RK
+coefficients, sampling and snapshot staging buffers, halo exchange buffers
+and scale factors, and all NetCDF inputs/outputs remain FP32.  Every kernel
+converts FP16 values to FP32 on load using
+\texttt{\_\_half2float\allowbreak(value) * scale}, performs all arithmetic
+in FP32, and writes back with
+\texttt{\_\_float2half\_rn\allowbreak(value * inv\_scale)}.  Scales are
+powers of two, so the reciprocal is exact.
+
+\section{Static scale selection}
+
+No pre-scan or in-run dynamic rescaling is used.  All scales are computed
+once at startup and stored in a flat FP32 scale vector of length 106:
+\begin{itemize}
+  \item slots 0--68 hold up to 69 wavefield component scales (the first
+        \texttt{ncmp} slots are active: 9 elastic, 4 acoustic, or
+        $9+6N$ GMB; unused slots remain 1.0);
+  \item slots 69--78 hold the ten metric scales in the order
+        \texttt{jac}, \texttt{xi\_x}, \texttt{xi\_y}, \texttt{xi\_z},
+        \texttt{eta\_x}, \texttt{eta\_y}, \texttt{eta\_z},
+        \texttt{zeta\_x}, \texttt{zeta\_y}, \texttt{zeta\_z};
+  \item slots 79--105 hold the medium scales in the order
+        \texttt{rho}, \texttt{kappa}, \texttt{lambda}, \texttt{mu},
+        \texttt{c11}, \texttt{c12}, \texttt{c13}, \texttt{c14},
+        \texttt{c15}, \texttt{c16}, \texttt{c22}, \texttt{c23},
+        \texttt{c24}, \texttt{c25}, \texttt{c26}, \texttt{c33},
+        \texttt{c34}, \texttt{c35}, \texttt{c36}, \texttt{c44},
+        \texttt{c45}, \texttt{c46}, \texttt{c55}, \texttt{c56},
+        \texttt{c66}, \texttt{Qp}, \texttt{Qs}; unused slots remain 1.0.
+\end{itemize}
+
+Metric and medium scales use one-time full-array maximum absolute values and
+map each array's maximum to at most $2^{14}$ (\texttt{scale\_from\_max}).
+The rank-0 process evaluates the global source configuration and estimates
+velocity and stress scales from:
+\begin{itemize}
+  \item the global mean positive density $\rho_{\mathrm{ref}}$, global mean
+        positive cell Jacobian $J_{\mathrm{ref}}$, and maximum medium
+        characteristic impedance $Z_{\mathrm{ref}}$:
+        $Z_{\mathrm{ref}}=\max\sqrt{\rho\kappa}$ for acoustic media,
+        $\max\sqrt{\rho(\lambda+2\mu)}$ for isotropic elastic and
+        viscoelastic media, and
+        $\max\sqrt{\rho\max(c_{11},c_{22},c_{33})}$ for anisotropic media
+        (or $\max\sqrt{\rho\max(c_{11},c_{33})}$ for VTI);
+  \item force sources estimate velocity amplitude from the source waveform
+        impulse, reference slowness $1/\rho_{\mathrm{ref}}$, and
+        $J_{\mathrm{ref}}$; moment-tensor sources estimate stress amplitude
+        from the waveform impulse and $J_{\mathrm{ref}}$;
+  \item velocity and stress estimates are coupled by
+        $\sigma \sim Z_{\mathrm{ref}} v$; multi-source runs take the maximum
+        per source and component rather than summing coherent amplitudes;
+  \item GMB memory-variable components use the strain estimate
+        $v_{\mathrm{est}}\rho_{\mathrm{ref}}/Z_{\mathrm{ref}}$;
+  \item final scales are powers of two from
+        \texttt{scale\_from\_estimate} with a target stored peak in
+        $(2^7, 2^8]$ (about 128--256), leaving a wide FP16 overflow and
+        underflow margin.
+\end{itemize}
+In MPI runs rank 0 computes the scales and broadcasts the final scale vector
+to all ranks.
+
+Figure~\ref{fig_fp16_scale} illustrates the target storage window.  FP16 has
+10 explicit mantissa bits, giving a relative precision of about
+$2^{-11}\approx 0.05\%$ across normal values; the target peak of about 256
+leaves roughly two orders of magnitude of headroom to the FP16 maximum
+$6.6\times 10^4$ while keeping the signal well above the minimum normal
+value $6.1\times 10^{-5}$.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figure/fp16_scale.png}
+  \caption{FP16 normal range and the static scaling target.  The target
+  stored peak is about $2^8=256$, leaving about 256$\times$ headroom below
+  the FP16 maximum and a much larger ratio above the minimum normal value.}
+  \label{fig_fp16_scale}
+\end{figure}
+
+\section{Halo exchange and finite-value checks}
+
+MPI halo pack/unpack transfers physical FP32 values through the existing
+FP32 device buffers and CUDA-aware MPI, while the persistent wavefield
+remains FP16.  Packing loads the FP16 source layers and converts to FP32;
+unpacking converts the received FP32 values back to FP16 with the local
+component scale.  The x, then y, then z face order is unchanged, so corner
+ghost cells are populated by the same sequential face exchanges as in FP32
+mode.
+
+During the run the active FP16 wavefield layer and the FP32 active PML
+auxiliary layer are checked for \texttt{NaN} or \texttt{Inf} at chunk
+boundaries approximately every 1000 steps and always at the final step.
+A non-finite value stops the run with an error identifying the completed
+step count; no in-run rescaling is performed.  Sampling and snapshot kernels
+read the active FP16 layer and convert values to FP32 into the FP32 staging
+buffers, adding one FP16 rounding (about $4.9\times10^{-4}$ relative)
+compared with writing FP16 after sampling.
+
+\section{Validation summary}
+
+The default FP32 path was verified against the pre-FP16 build on all
+\texttt{b01}--\texttt{b06} variants: all output files are byte-identical.
+The FP16 path was validated on the same 12 variants (Cartesian CFSPML,
+ABLEXP, imported curvilinear grid, force+moment discrete STF, layer
+\texttt{loc}/\texttt{har}/\texttt{ari}, and import acoustic/VTI/anisotropic/
+GMB/Graves):
+\begin{itemize}
+  \item strong-trace relative L2 error (traces whose peak exceeds 10\% of
+        the case/class maximum peak): velocity at most 0.383\% (b06),
+        stress at most 0.230\% (b06), strain at most 0.227\% (b03), and GMB
+        memory variables at most 0.289\% (b06), all below the 1\% velocity
+        and 3\% stress/strain limits;
+  \item all FP16 outputs are finite, and all runs pass the finite-value
+        checks;
+  \item b01 FP16 MPI runs with 2 ranks (\texttt{[2,1,1]},
+        \texttt{[1,2,1]}), 4 ranks (\texttt{[2,2,1]}), and z-split
+        \texttt{[1,1,2]}/\texttt{[2,1,2]} on an 18-point z grid are bitwise
+        identical (\texttt{max\_abs = 0}) to the serial FP16 run.
+\end{itemize}
+The validation can be reproduced with
+\texttt{python3 benchmark/fp16\_validate.py --gpu 0}.
+
+Memory and performance were measured on one NVIDIA A40 (46 GiB) with
+20-layer CFSPML on five sides and a free top surface:
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{p{0.25\textwidth}rrrr}
+\toprule
+Case / mode & Steps & Solve (s) & ms/step & Peak GPU (MiB) \\
+\midrule
+\texttt{large\_mem} (700$\times$500$\times$500), FP32 & 100 & 91.80 & 918 & 38848 \\
+\texttt{large\_mem} (700$\times$500$\times$500), FP16 & 100 & 52.81 & 528 & 21966 \\
+\texttt{large\_fp16} (900$\times$600$\times$400), FP16 & 20 & 12.94 & 647 & 26518 \\
+\bottomrule
+\end{tabular}
+\caption{FP32 versus FP16 memory and solve time.  The larger 900$\times$600$\times$400 case exceeds single-GPU memory in FP32 (allocation fails with CUDA out of memory) and fits only in FP16.}
+\label{tab_fp16_perf}
+\end{table}
+
+For the 700$\times$500$\times$500 case, FP16 reduces peak GPU memory from
+38848 to 21966 MiB (43.4\%) and solve time from 91.80 s to 52.81 s
+(1.74$\times$ faster); preprocessing is comparable (8.94 s versus 9.21 s)
+because no pre-scan is needed.  The larger 900$\times$600$\times$400 case
+fits in 26518 MiB with FP16 on a single A40, whereas FP32 requires about
+46.9 GiB and fails allocation on the 45 GiB usable device memory.  The
+measured cases are stored in \texttt{benchmark/cases/large\_mem} and
+\texttt{benchmark/cases/large\_fp16}.
+
+\section{Storage versus compute}
+
+The finite-difference time loop is memory-bandwidth bound, not
+compute-bound.  Each DRP/MacCormack stencil point performs a small number of
+arithmetic operations while reading many neighboring grid values, writing
+derivatives, and updating state; arithmetic intensity is low, so performance
+is dominated by global-memory traffic, cache behavior, and kernel-launch
+overhead rather than FP16/FP32 arithmetic throughput.
+
+Consequently the implementation optimizes storage and memory traffic:
+\begin{itemize}
+  \item FP16 is used only as a storage format: values are converted to FP32
+        on load, all stencil/RK/PML/source arithmetic executes in FP32 CUDA
+        cores, and results are converted back to FP16 on store;
+  \item the FP16 path cuts wavefield/metric/medium bytes moved and
+        persistent memory footprint without changing the numerical
+        formulation;
+  \item no Tensor Core, GEMM, or matrix-multiply kernels are used:
+        finite-difference stencils are sparse neighbor operations and do not
+        map to dense matrix multiplication.  The solver therefore runs on
+        ordinary CUDA FP32 compute units; FP16 is not used as a compute or
+        Tensor Core operand type.
+\end{itemize}
+
+The FP16 mode is strictly opt-in; the default FP32 path is unaffected.

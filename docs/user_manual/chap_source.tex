@@ -164,7 +164,10 @@ slowness $s=1/\rho$, the right-hand side receives
 Injection occurs once per footprint point per RK stage; source footprint
 points are combined after injection so the RK accumulation includes the
 source term.  Multiple sources with different positions, start times,
-magnitudes, or mechanisms may be listed in \texttt{sources}.
+magnitudes, or mechanisms may be listed in \texttt{sources}.  In FP16
+low-memory mode the static scale estimator uses the global source
+configuration and takes the maximum per source and component rather than
+summing amplitudes (Chapter~\ref{chapter-fp16}).
 
 \subsection{Source preparation tools}
 

@@ -61,15 +61,15 @@ its LaTeX sources and build script are in `docs/user_manual/`.
 - 3D MPI execution with `parallel.process_grid = [npx, npy, npz]`, three
   ghost layers on every side of each local block, and CUDA-aware halo
   exchange in x-then-y-then-z face order.
+- Optional FP16 low-memory storage (`CGFD3D_LOWMEM=fp16`): scaled FP16
+  wavefield, metric, and active medium arrays with FP32 arithmetic, PML
+  auxiliary state, and I/O; see the FP16 section below.
 - Post-processing and plotting tools in `post/` for grid, metric, media,
   snapshots, slices, station seismograms, receiver-line seismograms, and
   PGVAD maps.
 
-Not supported or limited in this FP32 release:
+Not supported or limited:
 
-- **FP16 low-memory storage is not implemented.**  All persistent
-  arrays and arithmetic are FP32; requesting FP16 allocation raises an
-  explicit error.  There is no `CGFD3D_LOWMEM` mode.
 - The `equivalent_method: "tti"` averaging mode is not supported and is
   rejected with an explicit error.  TTI physics is available through
   `elastic_aniso` with TTI/Thomsen/Bond property formats and Bond rotation;
@@ -118,6 +118,7 @@ The build auto-detects CUDA and MPI.  Optional environment variables:
 | `MPI_HOME` | OpenMPI root containing `include/mpi.h`; auto-detected from common locations or `mpirun`/`mpicc`. |
 | `SMCODE` | CUDA architecture passed to `nvcc`; default `sm_86`. |
 | `CGFD3D_NVCC_EXTRA` | Extra options appended to every `nvcc` command. |
+| `CGFD3D_LOWMEM` | Set to `fp16` to enable FP16 low-memory storage; default is FP32. |
 
 ## Quick start
 
@@ -479,6 +480,62 @@ python3 benchmark/run_cases.py --all --gpu 0
 python3 benchmark/run_cases.py --case large --gpu 0
 python3 benchmark/run_cases.py --case b05 --variant har --gpu 0
 ```
+
+### FP16 low-memory storage
+
+Enable with:
+
+```bash
+CGFD3D_LOWMEM=fp16 python3 -m cgfd3d config.json
+CGFD3D_LOWMEM=fp16 CUDA_VISIBLE_DEVICES=0,1,2,3 \
+  mpirun -np 4 python3 -m cgfd3d config.json
+```
+
+In this mode the four wavefield state layers (all active components), the
+ten metric arrays, and the active medium components are stored as scaled
+FP16.  PML auxiliary state, viscoelastic relaxation weights and frequencies
+(`Ylam*`, `Ymu*`, `wl`), source and boundary coefficients, finite-difference
+and RK coefficients, sampling/snapshot staging, halo exchange buffers and
+scale factors, and NetCDF I/O remain FP32.  All arithmetic is FP32: values
+are loaded with `__half2float(v) * scale` and stored with
+`__float2half_rn(v * inv_scale)` using power-of-two scales.
+
+Scales are static and computed at startup.  Metric and medium scales use
+full-array maxima (`scale_from_max`, mapping each array maximum to at most
+`2^14`).  Wavefield scales are estimated on rank 0 from the global source
+impulse, mean positive density and Jacobian, and the maximum medium
+characteristic impedance; multiple sources take the maximum per source and
+component, velocity and stress are coupled by `sigma ~ Z_ref * v`, GMB
+memory components use a strain scale, and the target stored peak is about
+`2^8` (`scale_from_estimate`).  Rank 0 broadcasts the scales in MPI runs.
+MPI halo exchange transfers physical FP32 values through FP32 buffers while
+persistent wavefield storage remains FP16.  The active wavefield and PML
+auxiliary layers are checked for `NaN`/`Inf` approximately every 1000 steps
+and at the final step; sampling and snapshot kernels read the active FP16
+layer and convert to FP32 into FP32 staging buffers.
+
+On the 12 `b01`-`b06` variants, the default FP32 path is byte-identical to
+the pre-FP16 build.  FP16 strong-trace relative L2 errors (traces above 10%
+of the case/class peak) are at most 0.383% for velocity (b06), 0.230% for
+stress (b06), 0.227% for strain (b03), and 0.289% for GMB memory variables
+(b06); the limits are 1% for velocity and 3% for stress/strain.  All FP16
+outputs are finite.  b01 FP16 runs on 2 ranks (`[2,1,1]`, `[1,2,1]`), 4
+ranks (`[2,2,1]`), and z-split grids (`[1,1,2]`, `[2,1,2]`) are bitwise
+identical to the serial FP16 run.  Re-run the accuracy check with:
+
+```bash
+python3 benchmark/fp16_validate.py --gpu 0
+```
+
+On an NVIDIA A40 with 20-layer CFSPML on five sides and a free top, the
+700 x 500 x 500, 100-step case (`benchmark/cases/large_mem/config.json`)
+uses 38848 MiB peak GPU in FP32 and 21966 MiB in FP16 (43.4% reduction);
+solve time is 91.80 s (918 ms/step) in FP32 and 52.81 s (528 ms/step) in
+FP16 (1.74x faster), with comparable preprocessing (8.94 s versus 9.21 s).
+The larger 900 x 600 x 400, 20-step case (`benchmark/cases/large_fp16/`)
+runs in FP16 at 26518 MiB peak; FP32 allocation exceeds the 45 GiB usable
+device memory and fails with CUDA out of memory.  See
+`docs/user_manual/manual_CGFD3D.pdf` Chapter 8 for details.
 
 ## Post-processing
 

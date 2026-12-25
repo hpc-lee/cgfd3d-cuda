@@ -72,12 +72,40 @@ Multi-process consistency: b01 with `process_grid [2,2,1]` (4 ranks) is
 bitwise identical (`max_abs = 0`) to the serial run for snapshot, station,
 receiver-line and PGVAD outputs (`b01_mpi_consistency.json`).
 
+## FP16 low-memory validation
+
+The default FP32 path was compared with a build of the pre-FP16 commit on
+all 12 `b01`-`b06` variants; all output files are byte-identical.  The FP16
+path (`CGFD3D_LOWMEM=fp16`) was validated with
+`benchmark/fp16_validate.py` on the same variants: strong-trace relative L2
+errors (traces whose peak exceeds 10% of the case/class peak) are at most
+0.383% for velocity (b06), 0.230% for stress (b06), 0.227% for strain
+(b03), and 0.289% for GMB memory variables (b06); all outputs are finite.
+b01 FP16 runs with 2 ranks (`[2,1,1]`, `[1,2,1]`), 4 ranks (`[2,2,1]`),
+and z-split grids (`[1,1,2]`, `[2,1,2]` with 18 z points) are bitwise
+identical (`max_abs = 0`) to the serial FP16 run.
+
+Memory and solve time were measured on one NVIDIA A40 (20-layer CFSPML on
+five sides, free top):
+
+| Case | Mode | Steps | Solve (s) | ms/step | Peak GPU (MiB) |
+|---|---|---:|---:|---:|---:|
+| `large_mem` 700x500x500 | FP32 | 100 | 91.80 | 918 | 38848 |
+| `large_mem` 700x500x500 | FP16 | 100 | 52.81 | 528 | 21966 |
+| `large_fp16` 900x600x400 | FP16 | 20 | 12.94 | 647 | 26518 |
+
+FP16 reduces peak memory by 43.4% and solve time by 1.74x on `large_mem`;
+preprocessing is comparable (8.94 s versus 9.21 s).  The larger `large_fp16`
+case fits in 26518 MiB with FP16 but fails FP32 allocation with CUDA out of
+memory (about 46.9 GiB required versus 45 GiB usable).  Configurations are
+in `benchmark/cases/large_mem` and `benchmark/cases/large_fp16`.
+
 ## Test suite
 
 ```bash
 python3 -m unittest discover -s tests
 ```
 
-Result: 143 tests, OK (10 skipped when `CGFD3D_REF_DIR` is unset; 4 skipped
+Result: 148 tests, OK (10 skipped when `CGFD3D_REF_DIR` is unset; 4 skipped
 when it is set: optional reference-compare tests).  Includes
-`tests/test_preprocess.py` and `tests/test_post.py`.
+`tests/test_fp16.py`, `tests/test_preprocess.py`, and `tests/test_post.py`.

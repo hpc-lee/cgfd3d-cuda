@@ -76,7 +76,10 @@ with stress-rate relations:
 In the implementation the inverse density $s=1/\rho$ is stored in the
 \texttt{rho} component after medium preparation (\texttt{rho\_to\_slow()});
 the solver kernel uses $s$ directly.  The metric contractions and stress
-updates preserve FP32 operation ordering.
+updates preserve FP32 operation ordering.  The optional FP16 low-memory mode
+changes only storage: persistent wavefield, metric, and medium arrays are
+stored as scaled FP16 while all computations remain FP32, as described in
+Chapter~\ref{chapter-fp16}; the default path is FP32 throughout.
 
 \section{Finite-difference operators}
 

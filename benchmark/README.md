@@ -8,7 +8,8 @@ the reference solver gpu-CGFD3D-elastic.
 
 - `cases/b01` ... `cases/b06`, `cases/large`: each directory holds the
   simulation `config.json`, additional variant configs (b05/b06) and a
-  `prepare.py` input generator.
+  `prepare.py` input generator.  `cases/large_mem` and `cases/large_fp16`
+  hold the FP16 memory/timing configurations and reuse the `large` inputs.
 - `cases/b06`: five import-medium configs (`config_acoustic.json`,
   `config_vti.json`, `config_aniso.json`, `config_gmb.json`,
   `config_graves.json`); `prepare.py` writes the media blocks with the
@@ -19,6 +20,8 @@ the reference solver gpu-CGFD3D-elastic.
   comparison, and the monitored run helper.
 - `mpi_consistency.py`: runs b01 with 4 MPI ranks (`process_grid [2,2,1]`)
   and checks all NetCDF outputs bitwise against the serial run.
+- `fp16_validate.py`: runs all `b01`-`b06` variants in FP32 and
+  `CGFD3D_LOWMEM=fp16` modes and checks strong-trace relative L2 errors.
 - `output/reference/`: saved reference outputs.
 - `output/reports/`: JSON comparison and performance reports.
 - `output/run/`: temporary run outputs (ignored by git).
@@ -144,4 +147,9 @@ the serial run and the 4-rank `[2,2,1]` run.  The report is saved as
 `output/reports/b01_mpi_consistency.json`.
 
 See [`../docs/performance.md`](../docs/performance.md) for the large-case
-timing and GPU memory results.
+timing and GPU memory results.  FP16 accuracy, MPI consistency, and
+memory/timing validation are run with:
+
+```bash
+python3 benchmark/fp16_validate.py --gpu 0
+```

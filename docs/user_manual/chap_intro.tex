@@ -27,7 +27,8 @@ runs in Python with CPU PyTorch; persistent GPU buffers are PyTorch CUDA
 tensors.  The extension receives raw device pointers and metadata once per
 simulation.  Serial runs never initialize MPI; multi-GPU runs use
 CUDA-aware MPI on a 3D process grid for device-to-device halo exchange.
-This release implements FP32 arithmetic throughout.
+By default all persistent state and arithmetic use FP32; an optional FP16
+low-memory storage path is described in Chapter~\ref{chapter-fp16}.
 
 \section{Supported features}
 
@@ -67,15 +68,15 @@ This release implements FP32 arithmetic throughout.
   \item 3D MPI execution over an $x/y/z$ process grid
         (\texttt{parallel.process\_grid = [npx, npy, npz]}) with CUDA-aware
         MPI halo exchange.
+  \item Optional FP16 low-memory storage
+        (\texttt{CGFD3D\_LOWMEM=fp16}) with scaled FP16 wavefield, metric,
+        and medium storage while arithmetic, PML auxiliary state, and I/O
+        remain FP32 (Chapter~\ref{chapter-fp16}).
   \item Post-processing and plotting tools in \texttt{post/}.
 \end{itemize}
 
 \noindent Features not supported or restricted in this release:
 \begin{itemize}
-  \item \textbf{Reduced-precision low-memory storage is not
-        implemented.}  All persistent state and arithmetic are FP32;
-        requesting a low-memory allocation fails with an explicit error,
-        and no low-memory environment mode is provided.
   \item The \texttt{tti} equivalent-medium method is not supported and is
         rejected with an explicit error.  TTI physics is available
         through \texttt{elastic\_aniso} with TTI/Thomsen/Bond property
@@ -138,7 +139,8 @@ A clean rebuild is
 
 In a standard installation no environment variables need to be set; the
 build script auto-detects the CUDA and MPI toolchains.  The recognized
-variables are build controls only.
+variables select the build toolchain or the optional runtime low-memory
+mode.
 
 \begin{table}[h!]
 \centering
@@ -155,9 +157,11 @@ auto-detected from common OpenMPI locations or \texttt{mpirun}/\texttt{mpicc}. \
 \texttt{sm\_86}. \\
 \texttt{CGFD3D\_NVCC\_EXTRA} & Extra options appended to every \texttt{nvcc}
 command. \\
+\texttt{CGFD3D\_LOWMEM} & Set to \texttt{fp16} to enable FP16 low-memory
+storage; input/output and arithmetic remain FP32. \\
 \bottomrule
 \end{tabular}
-\caption{Environment variables recognized by the build.}
+\caption{Environment variables recognized by the build and runtime.}
 \label{tab_env}
 \end{table}
 
@@ -178,8 +182,8 @@ cgfd3d/                  Python runtime package
   medium_common.py       shared FP32 arithmetic, interpolation, Bond/VTI
                          helpers for medium construction
   io/                    JSON, .md3grd/.md3lay, and NetCDF I/O
-  solver/                setup, allocation, interface, states, time loop,
-                         distributed output gathering, progress
+  solver/                setup, allocation, FP16 scaling, interface, states,
+                         time loop, distributed output gathering, progress
   parallel.py, numeric.py 3D MPI partition and scalar FP32 helpers
 src_cuda/
   include/               C++ headers (Simulation, MediumView, Grid, FD)
