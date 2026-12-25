@@ -1,0 +1,134 @@
+{
+  "grid": {
+    "shape": [
+      700,
+      500,
+      500
+    ],
+    "type": "cartesian",
+    "origin": [
+      0.0,
+      0.0,
+      -49900.0
+    ],
+    "spacing": [
+      100.0,
+      100.0,
+      100.0
+    ]
+  },
+  "metric": {
+    "type": "calculate"
+  },
+  "time": {
+    "dt": 0.025,
+    "steps": 100,
+    "start": 0.0,
+    "check_stability": false
+  },
+  "boundaries": {
+    "x_left": {
+      "type": "cfspml",
+      "number_of_layers": 20,
+      "alpha_max": 3.0,
+      "beta_max": 2.5,
+      "ref_vel": 5000.0
+    },
+    "x_right": {
+      "type": "cfspml",
+      "number_of_layers": 20,
+      "alpha_max": 3.0,
+      "beta_max": 2.5,
+      "ref_vel": 5000.0
+    },
+    "y_front": {
+      "type": "cfspml",
+      "number_of_layers": 20,
+      "alpha_max": 3.0,
+      "beta_max": 2.5,
+      "ref_vel": 5000.0
+    },
+    "y_back": {
+      "type": "cfspml",
+      "number_of_layers": 20,
+      "alpha_max": 3.0,
+      "beta_max": 2.5,
+      "ref_vel": 5000.0
+    },
+    "z_bottom": {
+      "type": "cfspml",
+      "number_of_layers": 20,
+      "alpha_max": 3.0,
+      "beta_max": 2.5,
+      "ref_vel": 5000.0
+    },
+    "z_top": {
+      "type": "free"
+    }
+  },
+  "medium": {
+    "type": "elastic_iso",
+    "input": "code"
+  },
+  "source": {
+    "file": "benchmark/cases/large/inputs/source.json"
+  },
+  "stations": {
+    "file": "benchmark/cases/large/inputs/station.json"
+  },
+  "receiver_lines": [
+    {
+      "name": "line1",
+      "start": [
+        100,
+        100,
+        499
+      ],
+      "increment": [
+        10,
+        0,
+        0
+      ],
+      "count": 5
+    }
+  ],
+  "snapshots": [
+    {
+      "name": "surface_vel",
+      "start": [
+        0,
+        0,
+        499
+      ],
+      "count": [
+        700,
+        500,
+        1
+      ],
+      "increment": [
+        1,
+        1,
+        1
+      ],
+      "time_start": 0,
+      "time_increment": 100,
+      "save_velocity": true,
+      "save_stress": false,
+      "save_strain": false
+    }
+  ],
+  "output": {
+    "directory": "benchmark/output/run/large_mem/ours",
+    "export_grid": false,
+    "export_metric": false,
+    "export_medium": false,
+    "chunk_steps": 10
+  },
+  "parallel": {
+    "process_grid": [
+      1,
+      1,
+      1
+    ]
+  }
+}
