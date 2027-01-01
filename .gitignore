@@ -1,0 +1,9 @@
+build/
+*.so
+*.pyd
+__pycache__/
+*.pyc
+/output/
+preprocess/prep_grid/coord_*.nc
+preprocess/prep_grid/grid.png
+post/example_figure.png
